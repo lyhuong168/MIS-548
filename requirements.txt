@@ -1,0 +1,12 @@
+torch
+torch_geometric
+scikit-learn
+pandas
+numpy
+matplotlib
+seaborn
+networkx
+tabulate
+tensorboard
+# optional, only for --minibatch (NeighborLoader); install the wheel matching your torch build:
+#   pip install pyg-lib -f https://data.pyg.org/whl/torch-<version>+<cuda>.html
