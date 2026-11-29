@@ -22,6 +22,11 @@ class Tabular:
     zip_rank: np.ndarray     # (N,)   dense rank of zip code (nearby ranks ~ nearby areas)
     meta: pd.DataFrame       # state, zip_code, price, zip_count, any_missing, ...
     feature_names: list[str]
+    columns: list[str] = None
+    mu: pd.Series = None
+    sd: pd.Series = None
+    fill: pd.Series = None
+    zips: np.ndarray = None  # sorted unique zip codes; zip_rank indexes into this
 
 
 def synthetic_frame(n: int = 20000, seed: int = 0) -> pd.DataFrame:
@@ -87,30 +92,44 @@ def sample_by_zip(df: pd.DataFrame, max_rows: int, seed: int = 0) -> pd.DataFram
     return df[df.zip_code.isin(keep)].reset_index(drop=True)
 
 
-def make_features(df: pd.DataFrame, train_idx: np.ndarray | None = None) -> Tabular:
-    """Build the node-feature matrix. The price is never used as a feature."""
+REF_DATE = pd.Timestamp("2023-01-01")
+
+
+def _numeric_block(df: pd.DataFrame):
     miss = df[NUMERIC].isna()
     feats = df[NUMERIC].copy()
     for c in LOG_COLS:
         feats[c] = np.log1p(feats[c])
-    ref = feats.iloc[train_idx] if train_idx is not None else feats
-    feats = feats.fillna(ref.median())
+    years = (REF_DATE - df["prev_sold_date"]).dt.days / 365.25
+    return feats, miss, years
+
+
+def _assemble(df, feats, miss, years, fill):
+    feats = feats.fillna(fill[NUMERIC])
     for c in NUMERIC:
         feats[f"{c}_missing"] = miss[c].astype(float)
-    years = (pd.Timestamp("2023-01-01") - df["prev_sold_date"]).dt.days / 365.25
-    feats["years_since_sold"] = years.fillna(years.median())
+    feats["years_since_sold"] = years.fillna(fill["years_since_sold"])
     feats["never_sold_known"] = years.isna().astype(float)
-    feats = pd.concat([
+    return pd.concat([
         feats,
         pd.get_dummies(df["status"], prefix="status", dtype=float),
         pd.get_dummies(df["state"], prefix="state", dtype=float),
     ], axis=1)
 
-    mu = (feats.iloc[train_idx] if train_idx is not None else feats).mean()
-    sd = (feats.iloc[train_idx] if train_idx is not None else feats).std().replace(0, 1).fillna(1)
+
+def make_features(df: pd.DataFrame, train_idx: np.ndarray | None = None) -> Tabular:
+    """Build the node-feature matrix. The price is never used as a feature."""
+    feats, miss, years = _numeric_block(df)
+    tr = np.arange(len(df)) if train_idx is None else train_idx
+    fill = feats.iloc[tr].median()
+    fill["years_since_sold"] = years.iloc[tr].median()
+    feats = _assemble(df, feats, miss, years, fill)
+
+    mu = feats.iloc[tr].mean()
+    sd = feats.iloc[tr].std().replace(0, 1).fillna(1)
     x = ((feats - mu) / sd).to_numpy(dtype=np.float32)
 
-    _, zip_rank = np.unique(df["zip_code"].to_numpy(), return_inverse=True)
+    zips, zip_rank = np.unique(df["zip_code"].to_numpy(), return_inverse=True)
     meta = pd.DataFrame({
         "state": df["state"].to_numpy(),
         "zip_code": df["zip_code"].to_numpy(),
@@ -120,7 +139,17 @@ def make_features(df: pd.DataFrame, train_idx: np.ndarray | None = None) -> Tabu
         "size_missing": miss["house_size"].to_numpy(),
     })
     y = np.log1p(df["price"].to_numpy()).astype(np.float32)
-    return Tabular(x, y, zip_rank.astype(np.float32), meta, list(feats.columns))
+    return Tabular(x, y, zip_rank.astype(np.float32), meta, list(feats.columns),
+                   columns=list(feats.columns), mu=mu, sd=sd, fill=fill, zips=zips)
+
+
+def encode_new(tab: Tabular, df_new: pd.DataFrame):
+    """Encode unseen listings exactly like the training nodes. Returns (x, zip_rank)."""
+    feats, miss, years = _numeric_block(df_new)
+    feats = _assemble(df_new, feats, miss, years, tab.fill).reindex(columns=tab.columns, fill_value=0.0)
+    x = ((feats - tab.mu) / tab.sd).to_numpy(dtype=np.float32)
+    rank = np.searchsorted(tab.zips, df_new["zip_code"].to_numpy()).astype(np.float32)
+    return x, rank
 
 
 def split_indices(n: int, val: float = 0.15, test: float = 0.15, seed: int = 0):
