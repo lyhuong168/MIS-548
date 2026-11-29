@@ -29,6 +29,18 @@ Outputs go to `results/`: `results.csv|md` (Model | RMSE | MAE | R2, plus RMSE o
 listings with missing size, and % change vs MLP), `loss_curves.png`, `pred_vs_actual.png`, `error_by_state.png`,
 `gat_attention.png`.
 
+## Web app (Streamlit)
+
+```bash
+streamlit run app.py
+```
+
+Sidebar: pick data (generated demo / CSV path / upload), graph and model settings, then **Train & compare**.
+Tabs: **Results** (table + best-model cards), **Charts** (loss curves, predicted vs actual, error by state,
+GAT attention), **Predict a home** (enter bed/bath/size/zip/state; the home is linked to its nearest listings and
+every trained model predicts a price) and **Graph** (stats). Theme colours (MIS 548 slide palette) are in
+`.streamlit/config.toml`.
+
 ## Design notes
 
 * **Target**: `log1p(price)`, rows with price outside $10k-$20M dropped; metrics are on the log scale.

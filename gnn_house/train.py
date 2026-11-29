@@ -39,7 +39,7 @@ def predict(model, data, nodes, args, device, y_mean, y_std) -> np.ndarray:
     return (p * y_std + y_mean).numpy()
 
 
-def fit(name, data, split, args, device, writer=None):
+def fit(name, data, split, args, device, writer=None, callback=None):
     tr, va, _ = split
     y_mean, y_std = data.y[tr].mean().item(), data.y[tr].std().item()
     yn = (data.y - y_mean) / y_std
@@ -71,6 +71,8 @@ def fit(name, data, split, args, device, writer=None):
         pv = predict(model, data, va, args, device, y_mean, y_std)
         va_loss = float(((pv - data.y[va].numpy()) ** 2).mean() / y_std ** 2)  # same scale as train loss
         hist.append({"epoch": ep, "train_loss": tr_loss, "val_loss": va_loss})
+        if callback:
+            callback(name, ep, tr_loss, va_loss)
         if writer:
             writer.add_scalars(f"loss/{name}", {"train": tr_loss, "val": va_loss}, ep)
         if va_loss < best - 1e-5:

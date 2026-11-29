@@ -1,0 +1,11 @@
+# Theme taken from the MIS 548 mid-term slides (dark navy, purple / orange / yellow accents)
+[theme]
+base = "dark"
+primaryColor = "#6C2BFF"
+backgroundColor = "#2A2D3E"
+secondaryBackgroundColor = "#353850"
+textColor = "#FFFFFF"
+font = "sans serif"
+
+[server]
+maxUploadSize = 1024
