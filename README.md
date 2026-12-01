@@ -14,12 +14,16 @@ features and its neighbourhood** ("comps") with Graph Neural Networks, compared 
 ## Run
 
 ```bash
-pip install -r requirements.txt
+py -m pip install -r requirements.txt
 # 1. download realtor-data.csv from Kaggle: "USA Real Estate Dataset" (Ahmed Shahriar Sakib)
-python -m gnn_house.main --csv realtor-data.csv --max-rows 100000
+#    and put it in this folder (next to app.py)
+py -m gnn_house.main --csv realtor-data.csv --max-rows 100000
 # no data yet? smoke test on generated data with the same schema:
-python -m gnn_house.main --synthetic 20000
+py -m gnn_house.main --synthetic 20000
 ```
+
+Windows: use `py` as above (plain `python` may open the Microsoft Store instead). Mac/Linux: use `python3`.
+Run from this folder (the one containing `gnn_house/`), not from inside `gnn_house/`.
 
 Useful flags: `--models mlp gcn sage gat`, `--layers 2|3`, `--k 10`, `--no-nearby-zip` (ablation for the
 "nearby-zip edges help sparse areas" claim), `--minibatch` (NeighborLoader, for large graphs; needs
@@ -31,15 +35,21 @@ listings with missing size, and % change vs MLP), `loss_curves.png`, `pred_vs_ac
 
 ## Web app (Streamlit)
 
+Windows: double-click **`run.bat`** (installs missing packages the first time, then opens the app).
+Mac/Linux: `sh run.sh`. Or from a terminal in this folder:
+
 ```bash
-streamlit run app.py
+py -m streamlit run app.py          # Windows (plain `python` / `streamlit` may not be on PATH)
+python3 -m streamlit run app.py     # Mac/Linux
 ```
 
-Sidebar: pick data (generated demo / CSV path / upload), graph and model settings, then **Train & compare**.
-Tabs: **Results** (table + best-model cards), **Charts** (loss curves, predicted vs actual, error by state,
-GAT attention), **Predict a home** (enter bed/bath/size/zip/state; the home is linked to its nearest listings and
-every trained model predicts a price) and **Graph** (stats). Theme colours (MIS 548 slide palette) are in
-`.streamlit/config.toml`.
+Pages (top bar): **Overview** (what the app does), **Train** (data source: generated demo / CSV path / upload;
+graph and model settings; **Train & compare**), **Results** (best-model tiles, full table, graph stats),
+**Charts** (loss curves, predicted vs actual, error by state, GAT attention) and **Predict** (enter
+bed/bath/size/zip/state; the home is linked to its nearest listings and every trained model predicts a price).
+
+Look: dark green/black theme from the MIS 552 apps. Styles live in `webui/style.css`, layout helpers and line
+icons in `webui/ui.py`, base colours in `.streamlit/config.toml`; `py webui/make_logo.py` redraws the tab icon.
 
 ## Design notes
 

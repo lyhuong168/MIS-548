@@ -14,6 +14,22 @@ from .train import metrics
 
 sns.set_theme(style="whitegrid")
 
+# colours the figures use; use_dark_theme() swaps them for the web app's green/black look
+COLORS = {"train": None, "val": None, "points": None, "diag": "red", "target": "tab:red", "nb": "tab:blue",
+          "edge": "black", "label": "white", "models": None}
+
+
+def use_dark_theme(model_colors: dict | None = None):
+    """Transparent dark figures for the Streamlit app (the CLI keeps the default white style)."""
+    ink, muted, grid = "#e4e4e7", "#b4b4bc", "#2a2a2f"
+    sns.set_theme(style="darkgrid", rc={
+        "figure.facecolor": "none", "axes.facecolor": "none", "savefig.transparent": True,
+        "axes.edgecolor": grid, "grid.color": grid, "text.color": ink, "axes.labelcolor": muted,
+        "axes.titlecolor": ink, "xtick.color": muted, "ytick.color": muted, "legend.frameon": False,
+        "font.family": "sans-serif", "font.sans-serif": ["Segoe UI", "DejaVu Sans"]})
+    COLORS.update(train="#22c55e", val="#a1a1aa", points="#22c55e", diag="#f4f4f5", target="#16a34a",
+                  nb="#3f3f46", edge="#4ade80", label="#f4f4f5", models=model_colors)
+
 
 def results_table(preds: dict, data, meta, test, sparse_max=5) -> pd.DataFrame:
     y = data.y[test].numpy()
@@ -34,10 +50,11 @@ def results_table(preds: dict, data, meta, test, sparse_max=5) -> pd.DataFrame:
 
 
 def loss_curves(histories: dict, path):
-    fig, axes = plt.subplots(1, len(histories), figsize=(4 * len(histories), 3.4), sharey=True, squeeze=False)
+    fig, axes = plt.subplots(1, len(histories), figsize=(4 * len(histories), 3.0), sharey=True, squeeze=False)
     for ax, (name, h) in zip(axes[0], histories.items()):
         h = pd.DataFrame(h)
-        ax.plot(h.epoch, h.train_loss, label="train"); ax.plot(h.epoch, h.val_loss, label="val")
+        ax.plot(h.epoch, h.train_loss, label="train", color=COLORS["train"])
+        ax.plot(h.epoch, h.val_loss, label="val", color=COLORS["val"])
         ax.set_title(name.upper()); ax.set_xlabel("epoch")
     axes[0][0].set_ylabel("MSE (standardised log price)"); axes[0][0].legend()
     fig.tight_layout(); fig.savefig(path, dpi=150); plt.close(fig)
@@ -45,9 +62,9 @@ def loss_curves(histories: dict, path):
 
 def scatter(y, p, name, path):
     fig, ax = plt.subplots(figsize=(4.6, 4.6))
-    ax.scatter(y, p, s=3, alpha=.25)
+    ax.scatter(y, p, s=3, alpha=.25, color=COLORS["points"])
     lo, hi = min(y.min(), p.min()), max(y.max(), p.max())
-    ax.plot([lo, hi], [lo, hi], "r--", lw=1)
+    ax.plot([lo, hi], [lo, hi], "--", color=COLORS["diag"], lw=1)
     ax.set_xlabel("actual log(price)"); ax.set_ylabel("predicted log(price)")
     ax.set_title(f"{name.upper()} - predicted vs actual (test)")
     fig.tight_layout(); fig.savefig(path, dpi=150); plt.close(fig)
@@ -62,7 +79,7 @@ def error_by_state(preds, data, meta, test, path, top=15):
     keep = m.state.value_counts().index[:top]
     df = df[df.state.isin(keep)]
     fig, ax = plt.subplots(figsize=(9, 4))
-    sns.barplot(df, x="state", y="RMSE", hue="model", order=list(keep), ax=ax)
+    sns.barplot(df, x="state", y="RMSE", hue="model", order=list(keep), ax=ax, palette=COLORS["models"])
     ax.set_title(f"Test RMSE (log price) by state, {top} largest states")
     fig.tight_layout(); fig.savefig(path, dpi=150); plt.close(fig)
     return df
@@ -89,10 +106,10 @@ def attention_example(model, data, meta, test, path, device, top=8):
         g.add_edge(node, n_, w=w_)
     pos = nx.spring_layout(g, seed=0)
     fig, ax = plt.subplots(figsize=(6, 5))
-    nx.draw_networkx_edges(g, pos, width=[1 + 14 * g[node][n_]["w"] / max(w) for n_ in nb], alpha=.6, ax=ax)
+    nx.draw_networkx_edges(g, pos, width=[1 + 14 * g[node][n_]["w"] / max(w) for n_ in nb], alpha=.6, edge_color=COLORS["edge"], ax=ax)
     labels = {node: f"TARGET\n${meta.price[node]:,.0f}", **{n_: f"${meta.price[n_]:,.0f}" for n_ in nb}}
-    nx.draw_networkx_nodes(g, pos, node_color=["tab:red"] + ["tab:blue"] * len(nb), node_size=900, ax=ax)
-    nx.draw_networkx_labels(g, pos, labels, font_size=7, font_color="white", ax=ax)
+    nx.draw_networkx_nodes(g, pos, node_color=[COLORS["target"]] + [COLORS["nb"]] * len(nb), node_size=900, ax=ax)
+    nx.draw_networkx_labels(g, pos, labels, font_size=7, font_color=COLORS["label"], ax=ax)
     ax.set_title(f"GAT attention: home in zip {meta.zip_code[node]} ({meta.state[node]})\n"
                  "edge width = attention weight (neighbour prices shown)")
     ax.axis("off"); fig.tight_layout(); fig.savefig(path, dpi=150); plt.close(fig)
