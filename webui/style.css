@@ -49,13 +49,9 @@ code { color: #4ade80; background: rgba(34,197,94,0.08); }
   letter-spacing: 0.07em !important; text-transform: uppercase; color: var(--muted) !important; }
 [class*="st-key-navbar"] .stButton button:hover p, [class*="st-key-navbar"] [data-testid="stPopover"] button:hover p { color: var(--ink) !important; }
 [class*="st-key-navbar"] button svg, [class*="st-key-navbar"] button [data-testid="stIconMaterial"] { color: var(--muted); }
-/* active page: green underline + bright label */
-.st-key-navbar_overview .st-key-nav_overview button, .st-key-navbar_train .st-key-nav_train button,
-.st-key-navbar_results .st-key-nav_results button, .st-key-navbar_charts .st-key-nav_charts button,
-.st-key-navbar_predict .st-key-nav_predict button { border-bottom-color: var(--green) !important; }
-.st-key-navbar_overview .st-key-nav_overview .stButton button p, .st-key-navbar_train .st-key-nav_train .stButton button p,
-.st-key-navbar_results .st-key-nav_results .stButton button p, .st-key-navbar_charts .st-key-nav_charts .stButton button p,
-.st-key-navbar_predict .st-key-nav_predict .stButton button p { color: var(--ink) !important; }
+/* nav links glide between states instead of jumping */
+[class*="st-key-navbar"] button { transition: border-color 0.35s var(--ease) !important; }
+[class*="st-key-navbar"] .stButton button p { transition: color 0.35s var(--ease) !important; }
 [class*="st-key-navbar"] [data-testid="stElementContainer"], [class*="st-key-navbar"] .stButton,
 [class*="st-key-navbar"] [data-testid="stPopover"] { display: flex; align-items: center; margin: 0 !important; }
 
@@ -165,7 +161,6 @@ code { color: #4ade80; background: rgba(34,197,94,0.08); }
 /* ================= FEATURE CARDS (overview) ================= */
 .feat { border: 1px solid var(--line); border-radius: 30px; padding: 34px 32px 28px 32px; background: var(--surface);
         min-height: 360px; display: flex; flex-direction: column; margin-bottom: 22px;
-        animation: fadeUp 0.7s var(--ease) both;
         transition: transform 0.35s var(--ease), box-shadow 0.35s var(--ease), border-color 0.35s; }
 .feat-top { display: flex; justify-content: space-between; align-items: flex-start; }
 .feat-ic { width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
@@ -208,7 +203,7 @@ code { color: #4ade80; background: rgba(34,197,94,0.08); }
 .muted { color: var(--muted); font-size: 0.92rem; }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin: 18px 0; }
 .kpi-tile { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 18px 20px;
-            animation: fadeUp 0.55s var(--ease) both; }
+}
 .kpi-top { display: flex; align-items: center; gap: 8px; }
 .kpi-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--kc, #a1a1aa); }
 .kpi-l { font-size: 0.8rem; color: var(--muted); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
@@ -249,17 +244,18 @@ table.queue tr:hover td { background: rgba(255,255,255,0.025); }
 @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(34,197,94,0.55); } 70% { box-shadow: 0 0 0 8px rgba(34,197,94,0); }
                    100% { box-shadow: 0 0 0 0 rgba(34,197,94,0); } }
-.hero h1 { animation: fadeUp 0.9s var(--ease) both; }
-.hero-pill { animation: pillIn 0.9s 0.25s var(--ease) both; }
-.hero-sub { animation: fadeUp 0.9s 0.35s var(--ease) both; }
-.hero-cta { animation: fadeUp 0.9s 0.5s var(--ease) both; }
-.stat { animation: fadeUp 0.8s var(--ease) both; }
-.stat:nth-child(1) { animation-delay: 0.65s; } .stat:nth-child(2) { animation-delay: 0.75s; }
-.stat:nth-child(3) { animation-delay: 0.85s; } .stat:nth-child(4) { animation-delay: 0.95s; }
-.ph, .card, .tbl-wrap, .sec-head { animation: fadeUp 0.55s var(--ease) both; }
-.flow-step { animation: fadeUp 0.5s var(--ease) both; }
-.flow-step:nth-child(3) { animation-delay: 0.08s; } .flow-step:nth-child(5) { animation-delay: 0.16s; }
-.flow-step:nth-child(7) { animation-delay: 0.24s; } .flow-step:nth-child(9) { animation-delay: 0.32s; }
+.hero h1 { animation: fadeUp 0.7s 0.1s var(--ease) both; }
+.hero-pill { animation: pillIn 0.7s 0.25s var(--ease) both; }
+.hero-sub { animation: fadeUp 0.7s 0.3s var(--ease) both; }
+.hero-cta { animation: fadeUp 0.7s 0.4s var(--ease) both; }
+.stat { animation: fadeUp 0.6s var(--ease) both; }
+.stat:nth-child(1) { animation-delay: 0.45s; } .stat:nth-child(2) { animation-delay: 0.5s; }
+.stat:nth-child(3) { animation-delay: 0.55s; } .stat:nth-child(4) { animation-delay: 0.6s; }
+/* page switch: the new page fades in softly once */
+@keyframes pageIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+[class*="st-key-page_"] { animation: pageIn 0.5s var(--ease) both; }
+/* Streamlit dims the old page while the next run starts; keep it steady so switching does not flicker */
+[data-stale="true"], .stale-element { opacity: 1 !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
