@@ -1,4 +1,4 @@
-"""Draw the app logo (green disc + dark line-art house, matching ui.ICONS["home"]) as webui/logo.png.
+"""Draw the app logo (terracotta disc + cream line-art house, matching ui.ICONS["home"]) as webui/logo.png.
 
 Used as the browser-tab icon. Run:  py webui/make_logo.py
 """
@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 S = 512                      # draw large, then downsample for smooth edges
-GREEN, INK = (34, 197, 94, 255), (3, 33, 14, 255)
+GREEN, INK = (180, 83, 42, 255), (255, 250, 242, 255)
 OUT = Path(__file__).resolve().with_name("logo.png")
 
 

@@ -1,10 +1,10 @@
-# Theme: MIS 552 dark green / black
+# Theme: beige light mode with a terracotta accent
 [theme]
-base = "dark"
-primaryColor = "#22c55e"
-backgroundColor = "#0d0d0f"
-secondaryBackgroundColor = "#1c1c20"
-textColor = "#f4f4f5"
+base = "light"
+primaryColor = "#b4532a"
+backgroundColor = "#f4ede1"
+secondaryBackgroundColor = "#ebe2d2"
+textColor = "#2b2620"
 font = "sans serif"
 
 [server]

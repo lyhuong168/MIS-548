@@ -1,5 +1,5 @@
 """Rendering helpers for the Streamlit app: CSS injection, line icons, page headers, KPI tiles, tables.
-Styling lives in style.css (dark green/black, same look as the MIS 552 apps)."""
+Styling lives in style.css (beige light theme with a terracotta accent)."""
 import html
 from pathlib import Path
 
@@ -9,8 +9,8 @@ HERE = Path(__file__).parent
 CSS_PATH = HERE / "style.css"
 LOGO_PATH = HERE / "logo.png"
 
-# chart colours that read well on the dark canvas (one per model, MLP baseline in neutral gray)
-MODEL_COLORS = {"MLP": "#a1a1aa", "GCN": "#22c55e", "SAGE": "#60a5fa", "GAT": "#fbbf24"}
+# chart colours that read well on the beige canvas (one per model, MLP baseline in neutral gray)
+MODEL_COLORS = {"MLP": "#9c9284", "GCN": "#b4532a", "SAGE": "#3d7ea6", "GAT": "#c9962b"}
 
 
 def inject_css():
@@ -48,7 +48,7 @@ def icon(name: str, size: int = 20, color: str | None = None) -> str:
 
 
 def page_header(eyebrow: str, title: str, desc: str, flow=None):
-    """flow: list of step labels; a step starting with '!' is highlighted green (the step you act on)."""
+    """flow: list of step labels; a step starting with '!' is highlighted in the accent colour (the step you act on)."""
     steps = ""
     if flow:
         parts = []

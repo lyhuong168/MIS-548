@@ -48,7 +48,7 @@ graph and model settings; **Train & compare**), **Results** (best-model tiles, f
 **Charts** (loss curves, predicted vs actual, error by state, GAT attention) and **Predict** (enter
 bed/bath/size/zip/state; the home is linked to its nearest listings and every trained model predicts a price).
 
-Look: dark green/black theme from the MIS 552 apps. Styles live in `webui/style.css`, layout helpers and line
+Look: beige light theme with a terracotta accent (layout from the MIS 552 apps). Styles live in `webui/style.css`, layout helpers and line
 icons in `webui/ui.py`, base colours in `.streamlit/config.toml`; `py webui/make_logo.py` redraws the tab icon.
 
 ## Design notes

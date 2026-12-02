@@ -22,7 +22,7 @@ from webui.ui import H, esc
 st.set_page_config(page_title="House Price GNN", page_icon=str(ui.LOGO_PATH), layout="wide",
                    initial_sidebar_state="collapsed")
 ui.inject_css()
-report.use_dark_theme(ui.MODEL_COLORS)
+report.use_app_theme(ui.MODEL_COLORS)
 S = st.session_state
 
 # Training settings live on the Train page. Streamlit drops a widget's value when its page is not drawn,
@@ -51,16 +51,16 @@ with tb1:
       '<div class="brand-name">House Price GNN</div></div>')
 with tbnav:
     # The nav keeps one key so it is never rebuilt; only this style block changes, and the underline glides.
-    H(f"<style>.st-key-navbar .st-key-nav_{S['page']} button {{ border-bottom-color: var(--green) !important; }}"
+    H(f"<style>.st-key-navbar .st-key-nav_{S['page']} button {{ border-bottom-color: var(--accent) !important; }}"
       f".st-key-navbar .st-key-nav_{S['page']} .stButton button p {{ color: var(--ink) !important; }}</style>")
     with st.container(horizontal=True, horizontal_alignment="center", vertical_alignment="center", key="navbar"):
         for page, label in PAGES.items():
             st.button(label, key=f"nav_{page}", on_click=go_to, args=(page,))
 with tb2:
     if R:
-        status, color = f"{len(R['table'])} models · {R['n']:,} listings", "#22c55e"
+        status, color = f"{len(R['table'])} models · {R['n']:,} listings", "#b4532a"
     else:
-        status, color = "No models trained yet", "#a1a1aa"
+        status, color = "No models trained yet", "#9c9284"
     H(f'<div class="mode-status"><span class="dot" style="background:{color}"></span>{esc(status)}</div>')
 with tb3:
     st.button("Train models", key="topbar_train", type="primary", width="stretch", on_click=go_to, args=("train",))
@@ -103,7 +103,7 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
         <h1>Price A Home From<br>Its <span class="hero-pill">{ui.icon("home", 40)}</span> Neighbours</h1>
         <div class="hero-sub">Each Realtor.com listing becomes a node linked to its most similar homes in the same and
         nearby zip codes. Graph neural networks read those neighbours; a plain MLP does not. Which one prices better?</div>
-        <div class="hero-cta"><a class="btn-green" href="#pages">Get started</a>
+        <div class="hero-cta"><a class="btn-accent" href="#pages">Get started</a>
         <a class="btn-link" href="#how">How the graph works <span class="circle">{ui.icon("arrow", 15)}</span></a></div>
         </div>
         <div class="stats">{stat_html}</div></div>""")
@@ -251,10 +251,10 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
         else:
             t = R["table"]
             b = t.loc[t.RMSE.idxmin()]
-            ui.kpis([(b.Model, "Best model", "#22c55e", "best-tile"),
-                     (f"{b.RMSE:.3f}", "Test RMSE (log price)", "#60a5fa"),
-                     (f"{b.R2:.3f}", "Test R²", "#a78bfa"),
-                     (b["RMSE vs MLP"] if "RMSE vs MLP" in t else "–", "vs MLP baseline", "#fbbf24")])
+            ui.kpis([(b.Model, "Best model", "#b4532a", "best-tile"),
+                     (f"{b.RMSE:.3f}", "Test RMSE (log price)", "#3d7ea6"),
+                     (f"{b.R2:.3f}", "Test R²", "#7d6ba8"),
+                     (b["RMSE vs MLP"] if "RMSE vs MLP" in t else "–", "vs MLP baseline", "#c9962b")])
             ui.section("All models")
             st.dataframe(t.round(4), hide_index=True, width="stretch")
             st.caption("'Sparse zips' = zips with 5 or fewer listings; 'size missing' = listings without a house size. "
@@ -264,10 +264,10 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
 
             s = R["stats"]
             ui.section("The graph")
-            items = [(f"{s['nodes']:,}", "Nodes (listings)", "#22c55e"), (f"{s['edges']:,}", "Edges", "#60a5fa"),
-                     (f"{s['mean_degree']:.1f}", "Mean degree", "#a78bfa"), (f"{s['isolated']:,}", "Isolated homes", "#f87171")]
+            items = [(f"{s['nodes']:,}", "Nodes (listings)", "#b4532a"), (f"{s['edges']:,}", "Edges", "#3d7ea6"),
+                     (f"{s['mean_degree']:.1f}", "Mean degree", "#7d6ba8"), (f"{s['isolated']:,}", "Isolated homes", "#c0443a")]
             if "components" in s:
-                items += [(f"{s['components']:,}", "Connected parts", "#fbbf24"), (f"{s['clustering']:.3f}", "Clustering", "#a1a1aa")]
+                items += [(f"{s['components']:,}", "Connected parts", "#c9962b"), (f"{s['clustering']:.3f}", "Clustering", "#9c9284")]
             ui.kpis(items)
             H('<div class="muted">Nodes are listings; edges link each home to its k most similar homes in the same or '
               'nearby zip codes. Each GNN layer lets a home read from its neighbours, so 2 layers = neighbours and '
@@ -294,7 +294,7 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
                     g1, g2 = st.columns([1.2, 1], gap="large", vertical_alignment="center")
                     g1.image(f"{R['out']}/att.png")
                     H("""<div class="card-title">How to read it</div>
-                    <div class="muted">The green node is one test home; the gray nodes are the listings it is linked to,
+                    <div class="muted">The terracotta node is one test home; the sand-coloured nodes are the listings it is linked to,
                     with their sale prices. A thicker edge means GAT gave that neighbour more weight when pricing the
                     home (last layer, averaged over attention heads).<br><br>Neighbours with similar prices and thick
                     edges are a good sign: the model is leaning on the most comparable listings.</div>""", g2)
@@ -322,7 +322,7 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
             if go:
                 res, comps = R["predictor"].predict(bed, bath, size, acre, state, zip_code, status)
                 ui.section("Predicted price by model")
-                ui.kpis([(f"${v:,.0f}", n.upper(), ui.MODEL_COLORS.get(n.upper(), "#a1a1aa"),
+                ui.kpis([(f"${v:,.0f}", n.upper(), ui.MODEL_COLORS.get(n.upper(), "#9c9284"),
                           "price-tile" + (" best-tile" if n == R["best"] else "")) for n, v in res.items()])
                 ui.section("Most similar listings used as neighbours")
                 st.dataframe(comps.assign(price=comps.price.map("${:,.0f}".format)).head(15),

@@ -14,21 +14,21 @@ from .train import metrics
 
 sns.set_theme(style="whitegrid")
 
-# colours the figures use; use_dark_theme() swaps them for the web app's green/black look
+# colours the figures use; use_app_theme() swaps them for the web app's beige/terracotta look
 COLORS = {"train": None, "val": None, "points": None, "diag": "red", "target": "tab:red", "nb": "tab:blue",
           "edge": "black", "label": "white", "models": None}
 
 
-def use_dark_theme(model_colors: dict | None = None):
-    """Transparent dark figures for the Streamlit app (the CLI keeps the default white style)."""
-    ink, muted, grid = "#e4e4e7", "#b4b4bc", "#2a2a2f"
-    sns.set_theme(style="darkgrid", rc={
+def use_app_theme(model_colors: dict | None = None):
+    """Transparent light figures for the Streamlit app's beige theme (the CLI keeps the default white style)."""
+    ink, muted, grid = "#2b2620", "#6f665a", "#e2d8c6"
+    sns.set_theme(style="whitegrid", rc={
         "figure.facecolor": "none", "axes.facecolor": "none", "savefig.transparent": True,
         "axes.edgecolor": grid, "grid.color": grid, "text.color": ink, "axes.labelcolor": muted,
         "axes.titlecolor": ink, "xtick.color": muted, "ytick.color": muted, "legend.frameon": False,
         "font.family": "sans-serif", "font.sans-serif": ["Segoe UI", "DejaVu Sans"]})
-    COLORS.update(train="#22c55e", val="#a1a1aa", points="#22c55e", diag="#f4f4f5", target="#16a34a",
-                  nb="#3f3f46", edge="#4ade80", label="#f4f4f5", models=model_colors)
+    COLORS.update(train="#b4532a", val="#9c9284", points="#b4532a", diag="#2b2620", target="#d9825a",
+                  nb="#e6dac6", edge="#c46a42", label="#2b2620", models=model_colors)
 
 
 def results_table(preds: dict, data, meta, test, sparse_max=5) -> pd.DataFrame:
