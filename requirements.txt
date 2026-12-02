@@ -9,5 +9,6 @@ networkx
 tabulate
 tensorboard
 streamlit>=1.50
+openpyxl          # Excel uploads
 # optional, only for --minibatch (NeighborLoader); install the wheel matching your torch build:
 #   pip install pyg-lib -f https://data.pyg.org/whl/torch-<version>+<cuda>.html

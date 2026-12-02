@@ -40,6 +40,28 @@ def go_to(page: str):
     S["page"] = page
 
 
+# Uploads are written to a temp file and remembered by path, because Streamlit clears a file_uploader's
+# value as soon as its page is not drawn (e.g. while you look at Results).
+def save_upload():
+    f = S.get("uploader")
+    if f is None:
+        return
+    folder = tempfile.mkdtemp(prefix="upload_")
+    path = os.path.join(folder, os.path.basename(f.name))
+    with open(path, "wb") as out:
+        out.write(f.getbuffer())
+    S["upload_path"], S["upload_name"] = path, f.name
+
+
+def clear_upload():
+    S.pop("upload_path", None); S.pop("upload_name", None)
+
+
+@st.cache_data(max_entries=2, show_spinner="Reading the uploaded file…")
+def read_upload(path: str) -> pd.DataFrame:
+    return D.load_file(path)
+
+
 R = S.get("run")
 
 # =====================================================================================  top bar
@@ -157,12 +179,18 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
         c1, c2, c3 = st.columns(3, gap="medium")
         with c1.container(border=True):
             ui.section("1 · Data")
-            src = st.radio("Source", ["Demo (generated)", "CSV path", "Upload CSV"], key="src")
-            csv_path, upload = None, None
+            src = st.radio("Source", ["Demo (generated)", "CSV path", "Upload file"], key="src")
+            csv_path = None
             if src == "CSV path":
                 csv_path = st.text_input("Path to realtor-data.csv", key="csv_path")
-            elif src == "Upload CSV":
-                upload = st.file_uploader("realtor-data.csv", type="csv")
+            elif src == "Upload file":
+                if S.get("upload_path"):
+                    H(f'<div class="muted">Using <b>{esc(S["upload_name"])}</b></div>')
+                    st.button("Remove file", key="upload_remove", icon=":material/close:", on_click=clear_upload)
+                else:
+                    st.file_uploader("Listings file (CSV, ZIP, Excel or Parquet)", type=D.UPLOAD_TYPES,
+                                     key="uploader", on_change=save_upload,
+                                     help="Needs columns: " + ", ".join(D.REQUIRED) + " (prev_sold_date optional).")
             max_rows = st.number_input("Max listings (whole zips sampled)", 2_000, 2_300_000, step=5_000, key="max_rows")
         with c2.container(border=True):
             ui.section("2 · Graph")
@@ -180,6 +208,17 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
             epochs = e1.number_input("Max epochs", 10, 300, step=10, key="epochs")
             seed = e2.number_input("Seed", 0, 9999, key="seed")
 
+        if src == "Upload file" and S.get("upload_path"):
+            with st.container(border=True):
+                try:
+                    up = read_upload(S["upload_path"])
+                except Exception as e:
+                    st.error(f"Can't use {S['upload_name']}: {e}", icon=":material/error:")
+                else:
+                    ui.section(f"Uploaded data · {len(up):,} rows · {up.zip_code.nunique():,} zips · "
+                               f"{up.state.nunique():,} states")
+                    st.dataframe(up.head(10), hide_index=True, width="stretch")
+
         def load_frame() -> pd.DataFrame:
             if src == "Demo (generated)":
                 return D.synthetic_frame(int(max_rows), seed=int(seed))
@@ -187,9 +226,9 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
                 if not os.path.exists(csv_path):
                     raise FileNotFoundError(f"{csv_path} not found. Put realtor-data.csv next to app.py or give the full path.")
                 return D.load_csv(csv_path)
-            if upload is None:
-                raise FileNotFoundError("Upload a CSV first")
-            return pd.read_csv(upload, parse_dates=["prev_sold_date"])
+            if not S.get("upload_path"):
+                raise FileNotFoundError("Upload a file first")
+            return read_upload(S["upload_path"])
 
         def run():
             torch.manual_seed(int(seed)); np.random.seed(int(seed))

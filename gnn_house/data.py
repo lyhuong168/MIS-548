@@ -60,8 +60,40 @@ def synthetic_frame(n: int = 20000, seed: int = 0) -> pd.DataFrame:
     return df
 
 
+REQUIRED = ["status", "price", "bed", "bath", "acre_lot", "state", "zip_code", "house_size"]
+UPLOAD_TYPES = ["csv", "zip", "gz", "xlsx", "xls", "parquet"]
+
+
 def load_csv(path: str, nrows: int | None = None) -> pd.DataFrame:
-    return pd.read_csv(path, nrows=nrows, parse_dates=["prev_sold_date"])
+    return load_file(path, nrows=nrows)
+
+
+def load_file(path: str, nrows: int | None = None) -> pd.DataFrame:
+    """Read a listings file (.csv, .csv inside .zip/.gz, .xlsx/.xls or .parquet) and check its columns."""
+    ext = path.lower().rsplit(".", 1)[-1]
+    if ext in ("xlsx", "xls"):
+        df = pd.read_excel(path, nrows=nrows)
+    elif ext == "parquet":
+        df = pd.read_parquet(path)
+        df = df.head(nrows) if nrows else df
+    else:  # csv, or a csv compressed as .zip / .gz (pandas infers the compression)
+        df = pd.read_csv(path, nrows=nrows, low_memory=False)
+    return ensure_schema(df)
+
+
+def ensure_schema(df: pd.DataFrame) -> pd.DataFrame:
+    """Normalise column names, check the required ones and fill optional ones."""
+    df = df.rename(columns=lambda c: str(c).strip().lower().replace(" ", "_"))
+    missing = [c for c in REQUIRED if c not in df.columns]
+    if missing:
+        raise ValueError(f"The file is missing column(s): {', '.join(missing)}. "
+                         f"Expected: {', '.join(REQUIRED)} (prev_sold_date optional).")
+    if "prev_sold_date" not in df.columns:
+        df["prev_sold_date"] = pd.NaT
+    df["prev_sold_date"] = pd.to_datetime(df["prev_sold_date"], errors="coerce")
+    for c in ["price", "bed", "bath", "acre_lot", "house_size", "zip_code"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    return df
 
 
 def clean(df: pd.DataFrame, min_price: float = 10_000, max_price: float = 20_000_000) -> pd.DataFrame:
