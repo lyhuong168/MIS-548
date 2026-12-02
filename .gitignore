@@ -2,3 +2,6 @@ __pycache__/
 results/
 *.csv
 .ipynb_checkpoints/
+saved_model/
+saved_model.tmp/
+saved_model.old/

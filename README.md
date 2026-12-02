@@ -43,6 +43,11 @@ py -m streamlit run app.py          # Windows (plain `python` / `streamlit` may 
 python3 -m streamlit run app.py     # Mac/Linux
 ```
 
+**Saved model**: with *Save as the app's model* ticked (default), a finished training run is written to
+`saved_model/` (models, graph, results, charts) and loaded automatically when the app starts, so visitors see
+results and can price homes without training. Training again replaces it; delete the folder to start empty.
+For the full ~2M-row file the folder is about 0.9 GB and loads in about 10 s, so it is git-ignored.
+
 Pages (top bar): **Overview** (what the app does), **Train** (data source: generated demo / CSV path / upload;
 graph and model settings; **Train & compare**), **Results** (best-model tiles, full table, graph stats),
 **Charts** (loss curves, predicted vs actual, error by state, GAT attention) and **Predict** (enter
@@ -62,5 +67,11 @@ icons in `webui/ui.py`, base colours in `.streamlit/config.toml`; `py webui/make
 * **Missing data**: missing numeric values are median-imputed with explicit `*_missing` indicators, so neighbours
   can compensate for them.
 * **Subsampling**: `--max-rows` samples *whole zip codes*, keeping local listing density realistic.
+* **Big graphs** (more than 150,000 listings, e.g. the full ~2M-row file): training switches automatically to
+  block mini-batches (Cluster-GCN). Listings are ordered by zip code (and, inside a zip, by house features), cut
+  into blocks of 50,000, and each optimiser step uses one block's subgraph. This needs no extra libraries and keeps
+  memory low; full-batch GCN/GAT on 2M listings needed over 20 GB. Validation during training uses edges inside
+  each block; the final test predictions, new-home prices and the GAT attention chart add each node's full
+  neighbourhood back, so they equal a full-graph pass. Settings: `train.PARTITION_AT`, `train.PART_SIZE`.
 * The slides' targets (R2 >= 0.75, "[X]% lower RMSE") are goals, not results: run on the real CSV to see
   whether they are met. The synthetic data is only for testing the code.

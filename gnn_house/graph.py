@@ -36,7 +36,9 @@ def build_graph(x: np.ndarray, y: np.ndarray, zip_rank: np.ndarray, k: int = 10,
         edges.append(knn_edges(np.c_[nearby_weight * zip_rank, house], nearby_k))
     ei = torch.from_numpy(np.concatenate(edges, axis=1)).long()
     ei = to_undirected(ei, num_nodes=len(x))
-    return Data(x=torch.from_numpy(x), y=torch.from_numpy(y), edge_index=ei)
+    # zip_rank is kept so big graphs can be cut into zip-contiguous blocks for mini-batch training
+    return Data(x=torch.from_numpy(x), y=torch.from_numpy(y), edge_index=ei,
+                zip_rank=torch.from_numpy(np.asarray(zip_rank, dtype=np.float32)))
 
 
 def graph_stats(data: Data) -> dict:

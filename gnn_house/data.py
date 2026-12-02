@@ -32,7 +32,7 @@ class Tabular:
 def synthetic_frame(n: int = 20000, seed: int = 0) -> pd.DataFrame:
     """Schema-identical fake data with spatially smooth price levels (for smoke tests)."""
     rng = np.random.default_rng(seed)
-    n_zip = max(50, n // 20)
+    n_zip = min(max(50, n // 20), 30_000)  # the real dataset has ~30k zip codes; more would run out of 5-digit zips
     zips = np.sort(rng.choice(np.arange(1000, 99950), n_zip, replace=False))
     # smooth regional price level along the zip axis (+ small per-zip noise)
     level = np.cumsum(rng.normal(0, 0.08, n_zip))

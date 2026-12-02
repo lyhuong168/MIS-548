@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import torch
 from sklearn.neighbors import NearestNeighbors
+from torch_geometric.utils import k_hop_subgraph
 
 from . import data as D
 from .graph import HOUSE_COLS
@@ -34,11 +35,17 @@ class HomePredictor:
         if self.nearby:
             nb.append(self._nn["nearby"].kneighbors(np.c_[self.nw * rank, house], return_distance=False)[0])
         nb = np.unique(np.concatenate(nb))
-        n = self.data.num_nodes
+        # Only the neighbours' L-hop neighbourhood affects the new home's output, so the models run on that
+        # small subgraph instead of the whole graph (exact, and fast even with millions of listings).
+        hops = max((len(getattr(m, "convs", [])) for m in self.models.values()), default=0)
+        subset, ei, _, _ = k_hop_subgraph(torch.from_numpy(nb).long(), max(hops, 1), self.data.edge_index,
+                                          relabel_nodes=True, num_nodes=self.data.num_nodes)
+        n = len(subset)
+        local_nb = torch.searchsorted(subset, torch.from_numpy(nb).long())
         # edges neighbour -> new node (new node receives messages; existing nodes are unchanged)
-        new_e = torch.from_numpy(np.stack([nb, np.full(len(nb), n)])).long()
-        ei = torch.cat([self.data.edge_index, new_e], dim=1).to(self.device)
-        xx = torch.cat([self.data.x, torch.from_numpy(x)]).to(self.device)
+        new_e = torch.stack([local_nb, torch.full((len(nb),), n)])
+        ei = torch.cat([ei, new_e], dim=1).to(self.device)
+        xx = torch.cat([self.data.x[subset], torch.from_numpy(x)]).to(self.device)
         out = {}
         for name, m in self.models.items():
             m.eval()

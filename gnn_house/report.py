@@ -88,15 +88,18 @@ def error_by_state(preds, data, meta, test, path, top=15):
 @torch.no_grad()
 def attention_example(model, data, meta, test, path, device, top=8):
     """Draw one test home with the neighbours GAT attends to most (last layer, mean over heads)."""
+    from torch_geometric.utils import k_hop_subgraph
     model.eval()
-    ei = data.edge_index.to(device)
-    _, (e, alpha) = model(data.x.to(device), ei, return_attention=True)
-    e, alpha = e.cpu(), alpha.mean(1).cpu()
-    deg = torch.bincount(e[1], minlength=data.num_nodes)
-    cand = [i for i in test if deg[i] >= top + 1]
+    deg = torch.bincount(data.edge_index[1], minlength=data.num_nodes)
+    cand = [i for i in test if deg[i] >= top]
     if not cand:
         return None
     node = int(cand[0])
+    # run GAT only on the node's L-hop neighbourhood (same result for this node, works on huge graphs)
+    subset, sub_ei, _, _ = k_hop_subgraph(node, len(model.convs), data.edge_index, relabel_nodes=True,
+                                          num_nodes=data.num_nodes)
+    _, (e, alpha) = model(data.x[subset].to(device), sub_ei.to(device), return_attention=True)
+    e, alpha = subset[e.cpu()], alpha.mean(1).cpu()   # back to global node ids
     sel = (e[1] == node) & (e[0] != node)
     nb, w = e[0][sel], alpha[sel]
     order = w.argsort(descending=True)[:top]

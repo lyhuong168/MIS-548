@@ -11,11 +11,11 @@ import streamlit as st
 import torch
 
 from gnn_house import data as D
-from gnn_house import report
+from gnn_house import report, store
 from gnn_house.graph import build_graph, graph_stats
 from gnn_house.predict import HomePredictor
 from gnn_house.report import (attention_example, error_by_state, loss_curves, results_table, scatter)
-from gnn_house.train import fit, predict
+from gnn_house.train import PART_SIZE, PARTITION_AT, fit, predict
 from webui import ui
 from webui.ui import H, esc
 
@@ -29,7 +29,8 @@ S = st.session_state
 # so the values are copied back into session state on every run to keep them while you browse.
 # Defaults are seeded here once and the widgets take no value= of their own.
 CFG = {"src": "Demo (generated)", "csv_path": "realtor-data.csv", "max_rows": 20_000, "k": 10, "nearby": True,
-       "models": ["mlp", "gcn", "sage", "gat"], "layers": 2, "hidden": 128, "epochs": 80, "seed": 0}
+       "models": ["mlp", "gcn", "sage", "gat"], "layers": 2, "hidden": 128, "epochs": 80, "seed": 0,
+       "save_model": True}
 for key, default in CFG.items():
     S[key] = S[key] if key in S else default
 S.setdefault("page", "overview")
@@ -62,6 +63,26 @@ def read_upload(path: str) -> pd.DataFrame:
     return D.load_file(path)
 
 
+# The last trained run is saved here and loaded when the app starts, so visitors see results without training.
+SAVE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "saved_model")
+
+
+def saved_stamp() -> str:
+    """Changes whenever a new model is saved, which makes the cache below load the new one."""
+    meta = os.path.join(SAVE_DIR, "meta.json")
+    return str(os.path.getmtime(meta)) if os.path.exists(meta) else ""
+
+
+@st.cache_resource(max_entries=1, show_spinner="Loading the saved model…")
+def load_saved(stamp: str) -> dict:
+    return store.load_run(SAVE_DIR)  # loaded once per server and shared by every visitor (read-only)
+
+
+if "run" not in S and store.has_saved(SAVE_DIR):
+    try:
+        S["run"] = load_saved(saved_stamp())
+    except Exception as e:  # e.g. saved with an older version of the code: the app still opens
+        S["_load_error"] = f"{type(e).__name__}: {e}"
 R = S.get("run")
 
 # =====================================================================================  top bar
@@ -191,7 +212,14 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
                     st.file_uploader("Listings file (CSV, ZIP, Excel or Parquet)", type=D.UPLOAD_TYPES,
                                      key="uploader", on_change=save_upload,
                                      help="Needs columns: " + ", ".join(D.REQUIRED) + " (prev_sold_date optional).")
-            max_rows = st.number_input("Max listings (whole zips sampled)", 2_000, 2_300_000, step=5_000, key="max_rows")
+            max_rows = st.number_input("Max listings (whole zips sampled)", 2_000, 2_300_000, step=5_000, key="max_rows",
+                                       help="Whole zip codes are sampled until about this many listings. "
+                                            "Set it above your row count to use every listing.")
+            if max_rows > PARTITION_AT:
+                H(f'<div class="muted">Big graph: models train in blocks of {PART_SIZE:,} listings '
+                  f'(about {-(-int(max_rows) // PART_SIZE)} steps per epoch), so memory stays low and 10–20 epochs '
+                  'are usually enough. With all ~2M listings one epoch takes roughly 10 s (MLP), 25 s (SAGE), 40 s (GCN) '
+                  'and 65 s (GAT) on a laptop CPU, so about 45 minutes for all four models at 20 epochs.</div>')
         with c2.container(border=True):
             ui.section("2 · Graph")
             k = st.slider("Neighbours per home (k)", 3, 30, key="k")
@@ -207,6 +235,9 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
             e1, e2 = st.columns(2)
             epochs = e1.number_input("Max epochs", 10, 300, step=10, key="epochs")
             seed = e2.number_input("Seed", 0, 9999, key="seed")
+            save_model = st.checkbox("Save as the app's model", key="save_model",
+                                     help="The app loads the saved model when it starts, so results and price "
+                                          "predictions are ready without training. Replaces the previous one.")
 
         if src == "Upload file" and S.get("upload_path"):
             with st.container(border=True):
@@ -217,6 +248,9 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
                 else:
                     ui.section(f"Uploaded data · {len(up):,} rows · {up.zip_code.nunique():,} zips · "
                                f"{up.state.nunique():,} states")
+                    if len(up) > max_rows:
+                        st.info(f"Only about {int(max_rows):,} of {len(up):,} rows will be used. Raise "
+                                "**Max listings** to train on more.", icon=":material/info:")
                     st.dataframe(up.head(10), hide_index=True, width="stretch")
 
         def load_frame() -> pd.DataFrame:
@@ -231,6 +265,9 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
             return read_upload(S["upload_path"])
 
         def run():
+            S.pop("run", None)  # free the previous run's graph and models before building a new one
+            load_saved.clear()  # also drop the cached saved model while training (frees its memory)
+            import gc; gc.collect()
             torch.manual_seed(int(seed)); np.random.seed(int(seed))
             device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
             with st.status("Preparing data and graph…", expanded=False) as status:
@@ -245,10 +282,15 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
                                    patience=25, minibatch=False, fanout=10, batch_size=2048)
             bar, txt = st.progress(0.0), st.empty()
             trained, hists, preds = {}, {}, {}
+            import time
             for i, name in enumerate(models):
-                def cb(n, ep, tl, vl, i=i):
+                t0 = time.time()
+                txt.text(f"{name.upper()}  starting…")
+                def cb(n, ep, tl, vl, i=i, t0=t0):
                     bar.progress(min(1.0, (i + ep / args.epochs) / len(models)))
-                    txt.text(f"{n.upper()}  epoch {ep}  train {tl:.3f}  val {vl:.3f}")
+                    per = (time.time() - t0) / ep
+                    txt.text(f"{n.upper()}  epoch {ep}/{args.epochs}  train {tl:.3f}  val {vl:.3f}  ·  "
+                             f"{per:.0f}s per epoch, at most {per * (args.epochs - ep) / 60:.0f} min left for {n.upper()}")
                 model, hist, ym, ys = fit(name, data, split, args, device, callback=cb)
                 trained[name], hists[name] = model, hist
                 preds[name] = predict(model, data, split[2], args, device, ym, ys)
@@ -261,10 +303,22 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
             scatter(data.y[split[2]].numpy(), preds[best], best, f"{out}/scatter.png")
             error_by_state(preds, data, tab.meta, split[2], f"{out}/state.png")
             att = "gat" in trained and attention_example(trained["gat"], data, tab.meta, split[2], f"{out}/att.png", device)
+            has_att = att is not None and att is not False
+            source = {"Demo (generated)": "generated demo data", "CSV path": os.path.basename(str(csv_path)),
+                      "Upload file": S.get("upload_name", "uploaded file")}[src]
+            run_info = dict(trained_at=__import__("datetime").datetime.now().isoformat(timespec="seconds"),
+                            source=source, saved=False)
+            if save_model:
+                with st.spinner("Saving the model so the app opens with it next time…"):
+                    store.save_run(SAVE_DIR, models=trained, data=data, tab=tab, split=split, table=table,
+                                   stats=stats, charts_dir=out, best=best, has_att=has_att, source=source,
+                                   cfg=dict(hidden=hidden, layers=layers, dropout=args.dropout, k=k, nearby=nearby,
+                                            epochs=int(epochs), seed=int(seed), max_rows=int(max_rows)))
+                run_info["saved"] = True
             S["run"] = dict(
-                table=table, best=best, stats=stats, out=out, has_att=att is not None and att is not False,
+                table=table, best=best, stats=stats, out=out, has_att=has_att,
                 n=len(df), states=sorted(df.state.unique()), zip_default=int(df.zip_code.median()),
-                predictor=HomePredictor(trained, data, tab, split, device, k=k, nearby_zip=nearby))
+                predictor=HomePredictor(trained, data, tab, split, device, k=k, nearby_zip=nearby), **run_info)
 
         st.write("")
         if st.button("Train & compare", type="primary", icon=":material/play_arrow:", disabled=not models,
@@ -277,8 +331,12 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
                 S["page"] = "results"
                 st.rerun()  # one extra pass after a long run is negligible
         if R:
-            H(f'<div class="muted" style="margin-top:10px">Last run: {len(R["table"])} models on {R["n"]:,} listings. '
-              'Training again replaces it.</div>')
+            H(f'<div class="muted" style="margin-top:10px">Current model: {len(R["table"])} models on {R["n"]:,} '
+              f'listings ({esc(R.get("source", ""))}), trained {esc(str(R.get("trained_at", ""))[:16].replace("T", " "))}'
+              f'{" and saved" if R.get("saved") else ", not saved"}. Training again replaces it.</div>')
+        if S.get("_load_error"):
+            st.warning(f"The saved model could not be loaded ({S['_load_error']}). Train again to replace it.",
+                       icon=":material/warning:")
 
     # =====================================================================================  RESULTS
     if PAGE == "results":
@@ -288,6 +346,10 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
         if not R:
             need_run()
         else:
+            if R.get("trained_at"):
+                H(f'<div class="muted" style="margin:-8px 0 6px 0">Model trained '
+                  f'{esc(str(R["trained_at"])[:16].replace("T", " "))} on {R["n"]:,} listings from '
+                  f'{esc(R.get("source", ""))}{" · loaded from the saved model" if R.get("out") == SAVE_DIR else ""}.</div>')
             t = R["table"]
             b = t.loc[t.RMSE.idxmin()]
             ui.kpis([(b.Model, "Best model", "#b4532a", "best-tile"),
