@@ -299,31 +299,52 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
             import gc; gc.collect()
             torch.manual_seed(int(seed)); np.random.seed(int(seed))
             device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-            with st.status("Preparing data and graph…", expanded=False) as status:
-                df = D.sample_by_zip(D.clean(load_frame()), int(max_rows), int(seed))
-                split = D.split_indices(len(df), seed=int(seed))
-                tab = D.make_features(df, train_idx=split[0])
-                data = build_graph(tab.x, tab.y, tab.zip_rank, k=k, nearby_zip=nearby)
-                stats = graph_stats(data)
-                status.update(label=f"{len(df):,} listings · {stats['edges']:,} edges", state="complete")
+            import datetime as dt, time
+            # a receipt with one line per step and per model, redrawn as training goes
+            job = {"title": "Training receipt", "t0": time.time(),
+                   "sub": f"{dt.datetime.now():%Y-%m-%d %H:%M} · {src.split(' (')[0]} · {device.type.upper()} · seed {int(seed)}",
+                   "prep": [["Read and clean the data", "working…", "run"], ["Build the graph", "waiting", "wait"]],
+                   "models": {n: {"state": "wait", "ep": 0, "epochs": int(epochs), "val": None, "best": None, "secs": 0.0}
+                              for n in models}}
+            slip, last = st.empty(), [0.0]
+
+            def show(force=False):
+                if force or time.time() - last[0] > 0.3:  # at most ~3 redraws a second
+                    last[0] = time.time(); H(ui.receipt(job, time.time()), slip)
+
+            show(True)
+            df = D.sample_by_zip(D.clean(load_frame()), int(max_rows), int(seed))
+            split = D.split_indices(len(df), seed=int(seed))
+            tab = D.make_features(df, train_idx=split[0])
+            job["prep"][0][1:] = [f"{len(df):,} listings · {df.zip_code.nunique():,} zips", "done"]
+            job["prep"][1][1:] = ["working…", "run"]; show(True)
+            data = build_graph(tab.x, tab.y, tab.zip_rank, k=k, nearby_zip=nearby)
+            stats = graph_stats(data)
+            job["prep"][1][1:] = [f"{stats['edges']:,} edges · k = {k}", "done"]; show(True)
 
             args = SimpleNamespace(hidden=hidden, layers=layers, dropout=0.2, lr=5e-3, wd=1e-5, epochs=int(epochs),
                                    patience=25, minibatch=False, fanout=10, batch_size=2048)
-            bar, txt = st.progress(0.0), st.empty()
             trained, hists, preds = {}, {}, {}
-            import time
-            for i, name in enumerate(models):
-                t0 = time.time()
-                txt.text(f"{name.upper()}  starting…")
-                def cb(n, ep, tl, vl, i=i, t0=t0):
-                    bar.progress(min(1.0, (i + ep / args.epochs) / len(models)))
-                    per = (time.time() - t0) / ep
-                    txt.text(f"{n.upper()}  epoch {ep}/{args.epochs}  train {tl:.3f}  val {vl:.3f}  ·  "
-                             f"{per:.0f}s per epoch, at most {per * (args.epochs - ep) / 60:.0f} min left for {n.upper()}")
-                model, hist, ym, ys = fit(name, data, split, args, device, callback=cb)
+            for name in models:
+                m, t0 = job["models"][name], time.time()
+                m["state"] = "run"; show(True)
+
+                def cb(n, ep, tl, vl, m=m, t0=t0):
+                    m.update(ep=ep, val=vl, secs=time.time() - t0)
+                    m["best"] = vl if m["best"] is None else min(m["best"], vl)
+                    show()
+                try:
+                    model, hist, ym, ys = fit(name, data, split, args, device, callback=cb)
+                except Exception as e:
+                    m.update(state="fail", note=f"{type(e).__name__}"); show(True)
+                    raise
                 trained[name], hists[name] = model, hist
                 preds[name] = predict(model, data, split[2], args, device, ym, ys)
-            bar.empty(); txt.empty()
+                m.update(state="done", secs=time.time() - t0,
+                         note="stopped early" if m["ep"] < args.epochs else "")
+                show(True)
+            job["foot"] = "All models scored on the same test listings · see Results"
+            show(True)
 
             out = tempfile.mkdtemp()
             table = results_table(preds, data, tab.meta, split[2])
@@ -345,7 +366,7 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
                                             epochs=int(epochs), seed=int(seed), max_rows=int(max_rows)))
                 run_info["saved"] = True
             S["run"] = dict(
-                table=table, best=best, stats=stats, out=out, has_att=has_att,
+                table=table, best=best, stats=stats, out=out, has_att=has_att, receipt=ui.receipt(job, time.time()),
                 n=len(df), states=sorted(df.state.unique()), zip_default=int(df.zip_code.median()),
                 predictor=HomePredictor(trained, data, tab, split, device, k=k, nearby_zip=nearby), **run_info)
 
@@ -364,6 +385,8 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
               f'listings ({esc(R.get("source", ""))}), trained {esc(when(R.get("trained_at", "")))}'
               f'{" and saved" if R.get("saved") else ", not saved"}. '
               f'{"Training here shows your run instead (only for you)." if ON_HOST else "Training again replaces it."}</div>')
+        if R and R.get("receipt"):
+            H(R["receipt"])
         if S.get("_load_error"):
             st.warning(f"The saved model could not be loaded ({S['_load_error']}). Train again to replace it.",
                        icon=":material/warning:")

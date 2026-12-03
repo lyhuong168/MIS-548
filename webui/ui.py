@@ -79,3 +79,59 @@ def kpis(items, container=st, cls: str = ""):
 def table(headers, rows) -> str:
     head = "".join(f"<th>{esc(h)}</th>" for h in headers)
     return f'<div class="tbl-wrap"><table class="queue"><tr>{head}</tr>{"".join(rows)}</table></div>'
+
+
+# ---------------------------------------------------------------- training receipt
+MODEL_NAMES = {"mlp": "Baseline, no graph", "gcn": "Graph convolution", "sage": "GraphSAGE", "gat": "Graph attention"}
+_CHECK = '<svg class="ico" viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M20 6 9 17l-5-5"/></svg>'
+
+
+def clock(s: float) -> str:
+    s = int(round(s))
+    return f"{s // 60}m {s % 60:02d}s" if s >= 60 else f"{s}s"
+
+
+def _state(state: str) -> str:
+    return {"done": f'<span class="rc-st done">{_CHECK}</span>', "run": '<span class="rc-st run"></span>',
+            "fail": '<span class="rc-st fail">!</span>'}.get(state, '<span class="rc-st wait"></span>')
+
+
+def receipt(job: dict, now: float) -> str:
+    """job: title, sub, t0, prep [[label, value, state]], models {name: {state, ep, epochs, val, best, secs, note}}.
+    state is wait / run / done / fail. Returns the HTML of a paper receipt, one line per step and per model."""
+    prep = "".join(f'<div class="rc-line">{_state(s)}<span class="rc-label">{esc(l)}</span>'
+                   f'<span class="rc-dots"></span><span class="rc-val">{esc(v)}</span></div>' for l, v, s in job["prep"])
+    rows = []
+    for n, m in job["models"].items():
+        color = MODEL_COLORS.get(n.upper(), "#9c9284")
+        pct = 100 if m["state"] == "done" else int(100 * m["ep"] / max(m["epochs"], 1))
+        if m["state"] == "wait":
+            detail, right = "waiting", "–"
+        elif m["state"] == "run":
+            detail = f'epoch {m["ep"]}/{m["epochs"]}' + (f' · val {m["val"]:.3f}' if m["val"] is not None else "")
+            right = clock(m["secs"])
+        elif m["state"] == "done":
+            detail = f'best val {m["best"]:.3f} · {m["ep"]} epochs' + (f' · {m["note"]}' if m.get("note") else "")
+            right = clock(m["secs"])
+        else:
+            detail, right = m.get("note", "failed"), "–"
+        rows.append(f'<div class="rc-model {m["state"]}" style="--mc:{color}">{_state(m["state"])}'
+                    f'<div class="rc-who"><b>{esc(n.upper())}</b><span>{esc(MODEL_NAMES.get(n, ""))}</span></div>'
+                    f'<div class="rc-detail">{esc(detail)}<div class="rc-bar"><i style="width:{pct}%"></i></div></div>'
+                    f'<div class="rc-time">{esc(right)}</div></div>')
+    done = [(n, m) for n, m in job["models"].items() if m["state"] == "done"]
+    best = min(done, key=lambda nm: nm[1]["best"]) if done else None
+    n_done = len(done)
+    total = (f'<div class="rc-line rc-total"><span class="rc-label">Models done</span><span class="rc-dots"></span>'
+             f'<span class="rc-val">{n_done} / {len(job["models"])}</span></div>'
+             f'<div class="rc-line rc-total"><span class="rc-label">Best val loss</span><span class="rc-dots"></span>'
+             f'<span class="rc-val">{esc(f"{best[0].upper()} {best[1]["best"]:.3f}" if best else "–")}</span></div>'
+             f'<div class="rc-line rc-total rc-grand"><span class="rc-label">Total time</span><span class="rc-dots"></span>'
+             f'<span class="rc-val">{clock(now - job["t0"])}</span></div>')
+    foot = job.get("foot", "")
+    return (f'<div class="receipt"><div class="rc-head"><div class="rc-brand">{icon("home", 18)} House Price GNN</div>'
+            f'<div class="rc-title">{esc(job["title"])}</div><div class="rc-sub">{esc(job["sub"])}</div></div>'
+            f'<div class="rc-sep"></div>{prep}<div class="rc-sep"></div>'
+            f'<div class="rc-cols"><span>Model</span><span>Progress</span><span>Time</span></div>{"".join(rows)}'
+            f'<div class="rc-sep"></div>{total}'
+            + (f'<div class="rc-foot">{esc(foot)}</div>' if foot else "") + '</div>')
