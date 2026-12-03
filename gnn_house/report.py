@@ -81,6 +81,8 @@ def error_by_state(preds, data, meta, test, path, top=15):
     fig, ax = plt.subplots(figsize=(9, 4))
     sns.barplot(df, x="state", y="RMSE", hue="model", order=list(keep), ax=ax, palette=COLORS["models"])
     ax.set_title(f"Test RMSE (log price) by state, {top} largest states")
+    ax.set_xlabel(""); plt.setp(ax.get_xticklabels(), rotation=35, ha="right")
+    sns.move_legend(ax, "upper left", bbox_to_anchor=(1.0, 1.0), title=None)  # beside the bars, never over them
     fig.tight_layout(); fig.savefig(path, dpi=150); plt.close(fig)
     return df
 

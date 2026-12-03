@@ -91,6 +91,9 @@ def ensure_schema(df: pd.DataFrame) -> pd.DataFrame:
     if "prev_sold_date" not in df.columns:
         df["prev_sold_date"] = pd.NaT
     df["prev_sold_date"] = pd.to_datetime(df["prev_sold_date"], errors="coerce")
+    # Impossible dates (the Kaggle file has one "3019-04-02") are missing. pandas 2 already drops them as out of
+    # range but pandas 3 keeps them, so without this the features would differ between Colab and a newer install.
+    df.loc[df["prev_sold_date"] > pd.Timestamp("2100-01-01"), "prev_sold_date"] = pd.NaT
     for c in ["price", "bed", "bath", "acre_lot", "house_size", "zip_code"]:
         df[c] = pd.to_numeric(df[c], errors="coerce")
     return df

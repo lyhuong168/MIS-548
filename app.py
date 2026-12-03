@@ -25,16 +25,35 @@ ui.inject_css()
 report.use_app_theme(ui.MODEL_COLORS)
 S = st.session_state
 
+def find_local_csv() -> str | None:
+    """The Kaggle file next to app.py, whatever the download named it (e.g. realtor-data.zip.csv)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    names = sorted(n for n in os.listdir(here) if n.lower().startswith("realtor") and n.lower().endswith(".csv"))
+    return os.path.join(here, names[0]) if names else None
+
+
 # Training settings live on the Train page. Streamlit drops a widget's value when its page is not drawn,
 # so the values are copied back into session state on every run to keep them while you browse.
 # Defaults are seeded here once and the widgets take no value= of their own.
-CFG = {"src": "Demo (generated)", "csv_path": "realtor-data.csv", "max_rows": 20_000, "k": 10, "nearby": True,
+LOCAL_CSV = find_local_csv()
+CFG = {"src": "CSV path" if LOCAL_CSV else "Demo (generated)", "csv_path": LOCAL_CSV or "realtor-data.csv",
+       "max_rows": 20_000, "k": 10, "nearby": True,
        "models": ["mlp", "gcn", "sage", "gat"], "layers": 2, "hidden": 128, "epochs": 80, "seed": 0,
        "save_model": True}
 for key, default in CFG.items():
     S[key] = S[key] if key in S else default
 S.setdefault("page", "overview")
 PAGES = {"overview": "Overview", "train": "Train", "results": "Results", "charts": "Charts", "predict": "Predict"}
+
+
+def when(stamp) -> str:
+    """'YYYY-MM-DD HH:MM' in this computer's time zone (a model trained on Colab is stamped in UTC)."""
+    import datetime as dt
+    try:
+        t = dt.datetime.fromisoformat(str(stamp))
+    except ValueError:
+        return str(stamp)[:16].replace("T", " ")
+    return (t.astimezone() if t.tzinfo else t).strftime("%Y-%m-%d %H:%M")
 
 
 def go_to(page: str):
@@ -332,7 +351,7 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
                 st.rerun()  # one extra pass after a long run is negligible
         if R:
             H(f'<div class="muted" style="margin-top:10px">Current model: {len(R["table"])} models on {R["n"]:,} '
-              f'listings ({esc(R.get("source", ""))}), trained {esc(str(R.get("trained_at", ""))[:16].replace("T", " "))}'
+              f'listings ({esc(R.get("source", ""))}), trained {esc(when(R.get("trained_at", "")))}'
               f'{" and saved" if R.get("saved") else ", not saved"}. Training again replaces it.</div>')
         if S.get("_load_error"):
             st.warning(f"The saved model could not be loaded ({S['_load_error']}). Train again to replace it.",
@@ -348,7 +367,7 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
         else:
             if R.get("trained_at"):
                 H(f'<div class="muted" style="margin:-8px 0 6px 0">Model trained '
-                  f'{esc(str(R["trained_at"])[:16].replace("T", " "))} on {R["n"]:,} listings from '
+                  f'{esc(when(R["trained_at"]))} on {R["n"]:,} listings from '
                   f'{esc(R.get("source", ""))}{" · loaded from the saved model" if R.get("out") == SAVE_DIR else ""}.</div>')
             t = R["table"]
             b = t.loc[t.RMSE.idxmin()]
@@ -411,7 +430,10 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
         else:
             with st.container(border=True):
                 c1, c2, c3 = st.columns(3)
-                state = c1.selectbox("State", R["states"])
+                meta = R["predictor"].tab.meta  # default to the state the default zip code is in
+                in_zip = meta.state[meta.zip_code == R["zip_default"]]
+                st_idx = R["states"].index(in_zip.mode()[0]) if len(in_zip) and in_zip.mode()[0] in R["states"] else 0
+                state = c1.selectbox("State", R["states"], index=st_idx)
                 zip_code = c2.number_input("Zip code", 0, 99999, R["zip_default"])
                 status = c3.selectbox("Status", ["for_sale", "sold", "ready_to_build"])
                 c4, c5, c6, c7 = st.columns(4)

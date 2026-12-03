@@ -48,6 +48,11 @@ python3 -m streamlit run app.py     # Mac/Linux
 results and can price homes without training. Training again replaces it; delete the folder to start empty.
 For the full ~2M-row file the folder is about 0.9 GB and loads in about 10 s, so it is git-ignored.
 
+**Training on Colab**: open `colab_train.ipynb` in Colab. Its last step downloads `saved_model_small.zip` (weights,
+results and charts, under 1 MB) instead of the whole folder. Put it next to `app.py` and run
+`py -m gnn_house.rebuild saved_model_small.zip`: it rebuilds the graph from the same CSV (deterministic), checks it
+against the fingerprint taken in Colab, refuses a different CSV, and writes `saved_model/`.
+
 Pages (top bar): **Overview** (what the app does), **Train** (data source: generated demo / CSV path / upload;
 graph and model settings; **Train & compare**), **Results** (best-model tiles, full table, graph stats),
 **Charts** (loss curves, predicted vs actual, error by state, GAT attention) and **Predict** (enter

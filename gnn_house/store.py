@@ -35,7 +35,7 @@ def save_run(folder: str, *, models: dict, cfg: dict, data: Data, tab, split, ta
     os.makedirs(tmp)
     df_meta = tab.meta
     meta = {
-        "trained_at": dt.datetime.now().isoformat(timespec="seconds"),
+        "trained_at": dt.datetime.now().astimezone().isoformat(timespec="seconds"),  # with UTC offset (Colab runs on UTC)
         "source": source, "cfg": cfg, "best": best, "has_att": bool(has_att),
         "n": int(data.num_nodes), "in_dim": int(data.x.size(1)),
         "states": sorted(map(str, df_meta.state.unique())), "zip_default": int(df_meta.zip_code.median()),
@@ -45,14 +45,37 @@ def save_run(folder: str, *, models: dict, cfg: dict, data: Data, tab, split, ta
         json.dump(meta, f, indent=2)
     table.to_csv(os.path.join(tmp, "results.csv"), index=False)
     torch.save({n: m.state_dict() for n, m in models.items()}, os.path.join(tmp, "models.pt"))
-    torch.save({"x": data.x, "y": data.y, "edge_index": data.edge_index.to(torch.int32),
-                "zip_rank": getattr(data, "zip_rank", None)}, os.path.join(tmp, "graph.pt"))
-    with open(os.path.join(tmp, "tab.pkl"), "wb") as f:  # x / y already live in graph.pt
-        pickle.dump({k: v for k, v in vars(tab).items() if k not in ("x", "y")}, f)
-    np.savez(os.path.join(tmp, "split.npz"), train=split[0], val=split[1], test=split[2])
+    with open(os.path.join(tmp, "fingerprint.json"), "w", encoding="utf-8") as f:
+        json.dump(fingerprint(data), f, indent=2)
+    write_data(tmp, data, tab, split)
     for c in CHARTS:
         if os.path.exists(os.path.join(charts_dir, c)):
             shutil.copy(os.path.join(charts_dir, c), tmp)
+    swap_in(tmp, folder)
+    return folder
+
+
+# The small files: enough to rebuild the rest from the same CSV (see gnn_house/rebuild.py).
+SMALL_FILES = ["meta.json", "results.csv", "models.pt", "fingerprint.json"] + CHARTS
+
+
+def fingerprint(data: Data) -> dict:
+    """Checksums of the graph, to confirm a rebuild from the CSV matches the graph the models were trained on."""
+    return {"nodes": int(data.num_nodes), "features": int(data.x.size(1)), "edges": int(data.edge_index.size(1)),
+            "y_sum": float(data.y.double().sum()), "x_abs_sum": float(data.x.double().abs().sum())}
+
+
+def write_data(folder: str, data: Data, tab, split):
+    """The large files: node features, edges, feature encoding and split."""
+    torch.save({"x": data.x, "y": data.y, "edge_index": data.edge_index.to(torch.int32),
+                "zip_rank": getattr(data, "zip_rank", None)}, os.path.join(folder, "graph.pt"))
+    with open(os.path.join(folder, "tab.pkl"), "wb") as f:  # x / y already live in graph.pt
+        pickle.dump({k: v for k, v in vars(tab).items() if k not in ("x", "y")}, f)
+    np.savez(os.path.join(folder, "split.npz"), train=split[0], val=split[1], test=split[2])
+
+
+def swap_in(tmp: str, folder: str):
+    """Replace folder with tmp, so a crash never leaves half a model."""
     old = folder.rstrip("/\\") + ".old"
     shutil.rmtree(old, ignore_errors=True)
     if os.path.exists(folder):
@@ -63,7 +86,7 @@ def save_run(folder: str, *, models: dict, cfg: dict, data: Data, tab, split, ta
 
 
 def has_saved(folder: str) -> bool:
-    return os.path.exists(os.path.join(folder, "meta.json")) and os.path.exists(os.path.join(folder, "models.pt"))
+    return all(os.path.exists(os.path.join(folder, f)) for f in ("meta.json", "models.pt", "graph.pt"))
 
 
 def load_run(folder: str, device=None) -> dict:
