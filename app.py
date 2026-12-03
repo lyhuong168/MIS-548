@@ -274,7 +274,7 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
                 df = D.sample_by_zip(D.clean(load_frame()), int(max_rows), int(seed))
                 split = D.split_indices(len(df), seed=int(seed))
                 tab = D.make_features(df, train_idx=split[0])
-                data = build_graph(tab.x, tab.y, tab.zip_rank, k=k, nearby_zip=nearby)
+                data = build_graph(tab.x, tab.y, tab.zip_rank, k=k, nearby_zip=nearby, loc=tab.loc)
                 stats = graph_stats(data)
                 status.update(label=f"{len(df):,} listings · {stats['edges']:,} edges", state="complete")
 

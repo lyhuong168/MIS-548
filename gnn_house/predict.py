@@ -8,7 +8,7 @@ from sklearn.neighbors import NearestNeighbors
 from torch_geometric.utils import k_hop_subgraph
 
 from . import data as D
-from .graph import HOUSE_COLS
+from .graph import HOUSE_COLS, LOC_WEIGHT, NEARBY_LOC_WEIGHT
 
 
 class HomePredictor:
@@ -19,9 +19,13 @@ class HomePredictor:
         tr = split[0]
         self.y_mean, self.y_std = data.y[tr].mean().item(), data.y[tr].std().item()
         house = tab.x[:, HOUSE_COLS]
-        self._nn = {"comps": NearestNeighbors(n_neighbors=k).fit(np.c_[zip_weight * tab.zip_rank, house])}
+        # same distance as graph.build_graph: map position (lat/lon) if the model has it, else zip rank
+        loc = getattr(tab, "loc", None)
+        self._pos, self.w, self.nw = ((tab.zip_rank, zip_weight, nearby_weight) if loc is None
+                                      else (loc, LOC_WEIGHT, NEARBY_LOC_WEIGHT))
+        self._nn = {"comps": NearestNeighbors(n_neighbors=k).fit(np.c_[self.w * self._pos, house])}
         if nearby_zip:
-            self._nn["nearby"] = NearestNeighbors(n_neighbors=nearby_k).fit(np.c_[nearby_weight * tab.zip_rank, house])
+            self._nn["nearby"] = NearestNeighbors(n_neighbors=nearby_k).fit(np.c_[self.nw * self._pos, house])
 
     @torch.no_grad()
     def predict(self, bed=None, bath=None, size=None, acre=None, state="", zip_code=0, status="for_sale"):
@@ -29,11 +33,12 @@ class HomePredictor:
                              "state": state, "zip_code": zip_code, "status": status,
                              "prev_sold_date": pd.NaT}])
         row[["bed", "bath", "house_size", "acre_lot"]] = row[["bed", "bath", "house_size", "acre_lot"]].astype(float)
-        x, rank = D.encode_new(self.tab, row)
+        x, rank, loc = D.encode_new(self.tab, row)
         house = x[:, HOUSE_COLS]
-        nb = [self._nn["comps"].kneighbors(np.c_[self.zw * rank, house], return_distance=False)[0]]
+        pos = rank if loc is None else loc
+        nb = [self._nn["comps"].kneighbors(np.c_[self.w * pos, house], return_distance=False)[0]]
         if self.nearby:
-            nb.append(self._nn["nearby"].kneighbors(np.c_[self.nw * rank, house], return_distance=False)[0])
+            nb.append(self._nn["nearby"].kneighbors(np.c_[self.nw * pos, house], return_distance=False)[0])
         nb = np.unique(np.concatenate(nb))
         # Only the neighbours' L-hop neighbourhood affects the new home's output, so the models run on that
         # small subgraph instead of the whole graph (exact, and fast even with millions of listings).

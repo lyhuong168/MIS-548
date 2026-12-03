@@ -46,7 +46,8 @@ def save_run(folder: str, *, models: dict, cfg: dict, data: Data, tab, split, ta
     table.to_csv(os.path.join(tmp, "results.csv"), index=False)
     torch.save({n: m.state_dict() for n, m in models.items()}, os.path.join(tmp, "models.pt"))
     torch.save({"x": data.x, "y": data.y, "edge_index": data.edge_index.to(torch.int32),
-                "zip_rank": getattr(data, "zip_rank", None)}, os.path.join(tmp, "graph.pt"))
+                "zip_rank": getattr(data, "zip_rank", None),
+                "loc": getattr(data, "loc", None)}, os.path.join(tmp, "graph.pt"))
     with open(os.path.join(tmp, "tab.pkl"), "wb") as f:  # x / y already live in graph.pt
         pickle.dump({k: v for k, v in vars(tab).items() if k not in ("x", "y")}, f)
     np.savez(os.path.join(tmp, "split.npz"), train=split[0], val=split[1], test=split[2])
@@ -76,6 +77,8 @@ def load_run(folder: str, device=None) -> dict:
     data = Data(x=g["x"], y=g["y"], edge_index=g["edge_index"].long())
     if g.get("zip_rank") is not None:
         data.zip_rank = g["zip_rank"]
+    if g.get("loc") is not None:
+        data.loc = g["loc"]
     with open(os.path.join(folder, "tab.pkl"), "rb") as f:
         tab = Tabular(x=data.x.numpy(), y=data.y.numpy(), **pickle.load(f))
     sp = np.load(os.path.join(folder, "split.npz"))

@@ -1,10 +1,11 @@
 """Build the listing graph: nodes = listings, edges = 'comps' (k-NN) links.
 
-Location is only known through zip_code, so we use the *rank* of the zip code as a
-1-D location proxy (numerically close zips are usually in the same region).
-Distance = Euclidean over [zip_weight * zip_rank, house-size features].
-  * comps edges        : large zip weight  -> similar homes in the same / adjacent zip
-  * nearby-zip edges   : small zip weight  -> similar homes across a wider range of zips
+Location comes from the zip-code centroid (lat, lon; see data.zip_location). When `loc` is given,
+distance = Euclidean over [loc_weight * loc, house-size features], with loc in degrees (~111 km each):
+  * comps edges        : loc_weight 10  -> 0.1 deg (~11 km) costs as much as 1 std of a house feature
+  * nearby-zip edges   : loc_weight 1   -> similar homes across a ~100 km area
+Without `loc` (e.g. models trained before lat/lon was added) it falls back to the *rank* of the zip
+code as a 1-D location proxy: distance over [zip_weight * zip_rank, house-size features].
 Only features (never prices) are used, so the graph does not leak the target.
 """
 from __future__ import annotations
@@ -27,18 +28,29 @@ def knn_edges(z: np.ndarray, k: int) -> np.ndarray:
     return np.stack([src, idx.reshape(-1)])
 
 
+LOC_WEIGHT, NEARBY_LOC_WEIGHT = 10.0, 1.0
+
+
 def build_graph(x: np.ndarray, y: np.ndarray, zip_rank: np.ndarray, k: int = 10,
                 zip_weight: float = 1.0, nearby_zip: bool = True, nearby_weight: float = 0.05,
-                nearby_k: int = 5) -> Data:
+                nearby_k: int = 5, loc: np.ndarray | None = None, loc_weight: float = LOC_WEIGHT,
+                nearby_loc_weight: float = NEARBY_LOC_WEIGHT) -> Data:
     house = x[:, HOUSE_COLS]
-    edges = [knn_edges(np.c_[zip_weight * zip_rank, house], k)]
+    if loc is not None:
+        pos, w, nw = np.asarray(loc, dtype=np.float32), loc_weight, nearby_loc_weight
+    else:
+        pos, w, nw = zip_rank, zip_weight, nearby_weight
+    edges = [knn_edges(np.c_[w * pos, house], k)]
     if nearby_zip:
-        edges.append(knn_edges(np.c_[nearby_weight * zip_rank, house], nearby_k))
+        edges.append(knn_edges(np.c_[nw * pos, house], nearby_k))
     ei = torch.from_numpy(np.concatenate(edges, axis=1)).long()
     ei = to_undirected(ei, num_nodes=len(x))
-    # zip_rank is kept so big graphs can be cut into zip-contiguous blocks for mini-batch training
-    return Data(x=torch.from_numpy(x), y=torch.from_numpy(y), edge_index=ei,
-                zip_rank=torch.from_numpy(np.asarray(zip_rank, dtype=np.float32)))
+    # zip_rank / loc are kept so big graphs can be cut into location-contiguous blocks for mini-batch training
+    d = Data(x=torch.from_numpy(x), y=torch.from_numpy(y), edge_index=ei,
+             zip_rank=torch.from_numpy(np.asarray(zip_rank, dtype=np.float32)))
+    if loc is not None:
+        d.loc = torch.from_numpy(np.asarray(loc, dtype=np.float32))
+    return d
 
 
 def graph_stats(data: Data) -> dict:

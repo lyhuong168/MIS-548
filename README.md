@@ -61,9 +61,16 @@ icons in `webui/ui.py`, base colours in `.streamlit/config.toml`; `py webui/make
 * **Target**: `log1p(price)`, rows with price outside $10k-$20M dropped; metrics are on the log scale.
 * **No leakage**: price is never a feature, and edges are built from features only. Split is random 70/15/15;
   imputation medians and scaling are fit on the training nodes only.
-* **Location**: the dataset has no lat/lon, so the dense *rank of the zip code* is a 1-D location proxy.
-  Edges = k nearest listings in `[zip_rank, bed, bath, acre_lot, house_size]` (same / adjacent zip, similar home),
-  plus a second, location-relaxed k-NN set ("nearby zips") that connects thin zips to wider surroundings.
+* **Location**: the dataset has no lat/lon, so each listing gets the centroid of its zip code from
+  `gnn_house/zip_latlon.csv.gz` (42,788 US zips; `data.zip_location`; a zip missing from the table gets its
+  state's mean position). Position = `[lat, lon*cos(lat)]` in degrees, used two ways: as two standardised input
+  features for every model (the MLP too, so the comparison stays fair), and as the map for the graph.
+  Edges = k nearest listings in `[10*position, bed, bath, acre_lot, house_size]` (about 11 km costs as much as one
+  standard deviation of a house feature), plus a second, wider k-NN set (`1*position`, about 100 km) that connects
+  thin zips to their surroundings. All homes in one zip share a point, so this fixes neighbours *between* zips, not
+  within a zip. Big graphs are cut into blocks along a Z-order curve of the position (about 8% of edges cross blocks,
+  versus 65% if blocks were cut by zip number). `--no-latlon` restores the old behaviour (zip-rank edges, no lat/lon
+  features) for an ablation; `--loc-weight` changes the 10. Models saved before this change still load and predict.
 * **Missing data**: missing numeric values are median-imputed with explicit `*_missing` indicators, so neighbours
   can compensate for them.
 * **Subsampling**: `--max-rows` samples *whole zip codes*, keeping local listing density realistic.

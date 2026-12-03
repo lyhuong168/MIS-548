@@ -30,7 +30,7 @@ PART_SIZE = 50_000         # listings per block
 
 
 class Partitions:
-    """Contiguous zip-rank blocks of the graph with their induced (within-block) edges."""
+    """Contiguous location blocks of the graph with their induced (within-block) edges."""
 
     def __init__(self, data, order_key, part_size=PART_SIZE):
         n = data.num_nodes
@@ -60,13 +60,30 @@ def use_partitions(data, args) -> bool:
     return not getattr(args, "minibatch", False) and data.num_nodes > getattr(args, "partition_at", PARTITION_AT)
 
 
+def _zorder(loc: np.ndarray, bits: int = 16) -> np.ndarray:
+    """Morton (Z-order) code of map positions: nearby places get nearby codes, so blocks cut along it
+    are compact regions and most neighbour edges stay inside one block."""
+    q = loc.astype(np.float64)
+    q = (q - q.min(0)) / np.maximum(q.max(0) - q.min(0), 1e-9)
+    q = np.minimum((q * (2 ** bits)).astype(np.uint64), 2 ** bits - 1)
+    code = np.zeros(len(q), dtype=np.uint64)
+    for b in range(bits):
+        code |= ((q[:, 0] >> np.uint64(b)) & np.uint64(1)) << np.uint64(2 * b + 1)
+        code |= ((q[:, 1] >> np.uint64(b)) & np.uint64(1)) << np.uint64(2 * b)
+    return code
+
+
 def block_order(data) -> np.ndarray:
-    """Node order used to cut blocks: by zip rank, and inside a zip by the main direction of the house
-    features (edges link similar homes, so similar homes should land in the same block)."""
+    """Node order used to cut blocks: by map position (lat/lon Z-order; zip rank if the model has no
+    lat/lon), and inside a place by the main direction of the house features (edges link similar homes,
+    so similar homes should land in the same block)."""
     from .graph import HOUSE_COLS
     h = data.x[:, HOUSE_COLS].numpy().astype(np.float64)
     h = h - h.mean(0)
     proj = h @ np.linalg.svd(h[:: max(1, len(h) // 50_000)], full_matrices=False)[2][0]
+    loc = getattr(data, "loc", None)
+    if loc is not None:
+        return np.lexsort((proj, _zorder(loc.numpy())))
     zr = getattr(data, "zip_rank", None)
     return proj if zr is None else np.lexsort((proj, zr.numpy()))
 

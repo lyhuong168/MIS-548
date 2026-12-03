@@ -6,7 +6,9 @@ zip_code, house_size, prev_sold_date
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 import pandas as pd
@@ -27,6 +29,7 @@ class Tabular:
     sd: pd.Series = None
     fill: pd.Series = None
     zips: np.ndarray = None  # sorted unique zip codes; zip_rank indexes into this
+    loc: np.ndarray = None   # (N, 2) float32 map position in degrees [lat, lon*cos(lat)]; None = no lat/lon
 
 
 def synthetic_frame(n: int = 20000, seed: int = 0) -> pd.DataFrame:
@@ -58,6 +61,36 @@ def synthetic_frame(n: int = 20000, seed: int = 0) -> pd.DataFrame:
     for c, p in [("bed", .15), ("bath", .15), ("acre_lot", .2), ("house_size", .25), ("prev_sold_date", .3)]:
         df.loc[rng.random(n) < p, c] = np.nan
     return df
+
+
+ZIP_LATLON = os.path.join(os.path.dirname(__file__), "zip_latlon.csv.gz")
+
+
+@lru_cache(maxsize=1)
+def _zip_table():
+    """Zip -> centroid lookup (gnn_house/zip_latlon.csv.gz) plus per-state and overall fallbacks.
+    Public geography only, so it carries no information about prices."""
+    t = pd.read_csv(ZIP_LATLON)
+    t = t[t.lat.between(17, 72) & t.lon.between(-180, -64)]   # drop odd territory / bad rows
+    return (t.set_index("zip_code")[["lat", "lon"]],
+            t.groupby("state")[["lat", "lon"]].mean(),
+            t[["lat", "lon"]].median())
+
+
+def zip_location(zip_code, state) -> np.ndarray:
+    """(N, 2) float32 [lat, lon*cos(lat)] in degrees for each listing, from its zip-code centroid.
+    A zip missing from the table gets its state's mean position, then the national median.
+    lon is scaled by cos(lat) so one unit is about the same distance (~111 km per degree) in both axes."""
+    by_zip, by_state, overall = _zip_table()
+    z = pd.Series(np.asarray(zip_code)).astype("int64")
+    ll = by_zip.reindex(z.to_numpy()).reset_index(drop=True)
+    miss = ll.lat.isna().to_numpy()
+    if miss.any():
+        fb = by_state.reindex(pd.Series(np.asarray(state)).astype(str)[miss]).reset_index(drop=True)
+        fb = fb.fillna(overall)
+        ll.loc[miss, ["lat", "lon"]] = fb.to_numpy()
+    lat, lon = ll.lat.to_numpy(float), ll.lon.to_numpy(float)
+    return np.c_[lat, lon * np.cos(np.radians(lat))].astype(np.float32)
 
 
 REQUIRED = ["status", "price", "bed", "bath", "acre_lot", "state", "zip_code", "house_size"]
@@ -136,12 +169,15 @@ def _numeric_block(df: pd.DataFrame):
     return feats, miss, years
 
 
-def _assemble(df, feats, miss, years, fill):
+def _assemble(df, feats, miss, years, fill, latlon=True):
     feats = feats.fillna(fill[NUMERIC])
     for c in NUMERIC:
         feats[f"{c}_missing"] = miss[c].astype(float)
     feats["years_since_sold"] = years.fillna(fill["years_since_sold"])
     feats["never_sold_known"] = years.isna().astype(float)
+    if latlon:
+        loc = zip_location(df["zip_code"], df["state"])
+        feats["lat"], feats["lon"] = loc[:, 0], loc[:, 1]
     return pd.concat([
         feats,
         pd.get_dummies(df["status"], prefix="status", dtype=float),
@@ -149,13 +185,14 @@ def _assemble(df, feats, miss, years, fill):
     ], axis=1)
 
 
-def make_features(df: pd.DataFrame, train_idx: np.ndarray | None = None) -> Tabular:
-    """Build the node-feature matrix. The price is never used as a feature."""
+def make_features(df: pd.DataFrame, train_idx: np.ndarray | None = None, use_latlon: bool = True) -> Tabular:
+    """Build the node-feature matrix. The price is never used as a feature.
+    use_latlon=True adds the zip centroid (lat, lon) as two features and as the graph's map position."""
     feats, miss, years = _numeric_block(df)
     tr = np.arange(len(df)) if train_idx is None else train_idx
     fill = feats.iloc[tr].median()
     fill["years_since_sold"] = years.iloc[tr].median()
-    feats = _assemble(df, feats, miss, years, fill)
+    feats = _assemble(df, feats, miss, years, fill, latlon=use_latlon)
 
     mu = feats.iloc[tr].mean()
     sd = feats.iloc[tr].std().replace(0, 1).fillna(1)
@@ -171,17 +208,20 @@ def make_features(df: pd.DataFrame, train_idx: np.ndarray | None = None) -> Tabu
         "size_missing": miss["house_size"].to_numpy(),
     })
     y = np.log1p(df["price"].to_numpy()).astype(np.float32)
+    loc = zip_location(df["zip_code"], df["state"]) if use_latlon else None
     return Tabular(x, y, zip_rank.astype(np.float32), meta, list(feats.columns),
-                   columns=list(feats.columns), mu=mu, sd=sd, fill=fill, zips=zips)
+                   columns=list(feats.columns), mu=mu, sd=sd, fill=fill, zips=zips, loc=loc)
 
 
 def encode_new(tab: Tabular, df_new: pd.DataFrame):
-    """Encode unseen listings exactly like the training nodes. Returns (x, zip_rank)."""
+    """Encode unseen listings exactly like the training nodes. Returns (x, zip_rank, loc); loc is None
+    for models trained without lat/lon."""
     feats, miss, years = _numeric_block(df_new)
     feats = _assemble(df_new, feats, miss, years, tab.fill).reindex(columns=tab.columns, fill_value=0.0)
     x = ((feats - tab.mu) / tab.sd).to_numpy(dtype=np.float32)
     rank = np.searchsorted(tab.zips, df_new["zip_code"].to_numpy()).astype(np.float32)
-    return x, rank
+    loc = None if getattr(tab, "loc", None) is None else zip_location(df_new["zip_code"], df_new["state"])
+    return x, rank, loc
 
 
 def split_indices(n: int, val: float = 0.15, test: float = 0.15, seed: int = 0):

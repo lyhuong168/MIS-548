@@ -24,6 +24,10 @@ def parse():
     p.add_argument("--models", nargs="+", default=["mlp", "gcn", "sage", "gat"])
     p.add_argument("--k", type=int, default=10, help="k for same/adjacent-zip comps edges")
     p.add_argument("--zip-weight", type=float, default=1.0, help="weight of zip-rank distance for comps edges")
+    p.add_argument("--no-latlon", action="store_true",
+                   help="ablation: no lat/lon features and zip-rank edges (the old behaviour)")
+    p.add_argument("--loc-weight", type=float, default=10.0,
+                   help="weight of lat/lon distance (degrees) for comps edges; nearby-zip edges use 1/10 of it")
     p.add_argument("--no-nearby-zip", action="store_true", help="ablation: drop the nearby-zip edge set")
     p.add_argument("--hidden", type=int, default=128)
     p.add_argument("--layers", type=int, default=2, help="2-3 recommended (over-smoothing)")
@@ -65,9 +69,10 @@ def main():
     print(f"{len(df):,} listings, {df.zip_code.nunique():,} zips, {df.state.nunique()} states")
 
     split = D.split_indices(len(df), seed=a.seed)
-    tab = D.make_features(df, train_idx=split[0])
+    tab = D.make_features(df, train_idx=split[0], use_latlon=not a.no_latlon)
     data = build_graph(tab.x, tab.y, tab.zip_rank, k=a.k, zip_weight=a.zip_weight,
-                       nearby_zip=not a.no_nearby_zip)
+                       nearby_zip=not a.no_nearby_zip, loc=tab.loc, loc_weight=a.loc_weight,
+                       nearby_loc_weight=a.loc_weight / 10)
     stats = graph_stats(data)
     print("graph:", stats)
 
