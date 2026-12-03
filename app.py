@@ -35,11 +35,15 @@ def find_local_csv() -> str | None:
 # Training settings live on the Train page. Streamlit drops a widget's value when its page is not drawn,
 # so the values are copied back into session state on every run to keep them while you browse.
 # Defaults are seeded here once and the widgets take no value= of their own.
-LOCAL_CSV = find_local_csv()
+# On a shared host (Hugging Face Space: SPACE_ID is set) every visitor sees the same saved model, so a visitor's
+# training run stays in their own session and never replaces it; there is no local CSV there either.
+ON_HOST = bool(os.environ.get("SPACE_ID"))
+LOCAL_CSV = None if ON_HOST else find_local_csv()
+SOURCES = ["Demo (generated)", "Upload file"] if ON_HOST else ["Demo (generated)", "CSV path", "Upload file"]
 CFG = {"src": "CSV path" if LOCAL_CSV else "Demo (generated)", "csv_path": LOCAL_CSV or "realtor-data.csv",
        "max_rows": 20_000, "k": 10, "nearby": True,
        "models": ["mlp", "gcn", "sage", "gat"], "layers": 2, "hidden": 128, "epochs": 80, "seed": 0,
-       "save_model": True}
+       "save_model": not ON_HOST}
 for key, default in CFG.items():
     S[key] = S[key] if key in S else default
 S.setdefault("page", "overview")
@@ -219,7 +223,7 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
         c1, c2, c3 = st.columns(3, gap="medium")
         with c1.container(border=True):
             ui.section("1 · Data")
-            src = st.radio("Source", ["Demo (generated)", "CSV path", "Upload file"], key="src")
+            src = st.radio("Source", SOURCES, key="src")
             csv_path = None
             if src == "CSV path":
                 csv_path = st.text_input("Path to realtor-data.csv", key="csv_path")
@@ -254,9 +258,14 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
             e1, e2 = st.columns(2)
             epochs = e1.number_input("Max epochs", 10, 300, step=10, key="epochs")
             seed = e2.number_input("Seed", 0, 9999, key="seed")
-            save_model = st.checkbox("Save as the app's model", key="save_model",
-                                     help="The app loads the saved model when it starts, so results and price "
-                                          "predictions are ready without training. Replaces the previous one.")
+            if ON_HOST:
+                save_model = False
+                H('<div class="muted">Online, a training run is only for you: the published model stays for '
+                  'everyone else, and reloading the page brings it back.</div>')
+            else:
+                save_model = st.checkbox("Save as the app's model", key="save_model",
+                                         help="The app loads the saved model when it starts, so results and price "
+                                              "predictions are ready without training. Replaces the previous one.")
 
         if src == "Upload file" and S.get("upload_path"):
             with st.container(border=True):
@@ -285,7 +294,8 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
 
         def run():
             S.pop("run", None)  # free the previous run's graph and models before building a new one
-            load_saved.clear()  # also drop the cached saved model while training (frees its memory)
+            if not ON_HOST:  # locally, also drop the cached saved model while training (frees its memory);
+                load_saved.clear()  # online it is shared by every visitor, so it stays
             import gc; gc.collect()
             torch.manual_seed(int(seed)); np.random.seed(int(seed))
             device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -352,7 +362,8 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
         if R:
             H(f'<div class="muted" style="margin-top:10px">Current model: {len(R["table"])} models on {R["n"]:,} '
               f'listings ({esc(R.get("source", ""))}), trained {esc(when(R.get("trained_at", "")))}'
-              f'{" and saved" if R.get("saved") else ", not saved"}. Training again replaces it.</div>')
+              f'{" and saved" if R.get("saved") else ", not saved"}. '
+              f'{"Training here shows your run instead (only for you)." if ON_HOST else "Training again replaces it."}</div>')
         if S.get("_load_error"):
             st.warning(f"The saved model could not be loaded ({S['_load_error']}). Train again to replace it.",
                        icon=":material/warning:")

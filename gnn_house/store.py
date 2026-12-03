@@ -4,7 +4,8 @@ Folder layout (written to a temp folder first, then swapped in, so a crash never
     meta.json      settings, best model, data summary, when it was trained
     results.csv    the results table
     models.pt      state_dict of every trained model
-    graph.pt       node features, targets, edges (int32), zip ranks
+    graph.npz      node features, targets, edges (int32), zip ranks (compressed: ~10x smaller, same numbers;
+                   graph.pt from older saves still loads)
     tab.pkl        feature encoding (medians, scaling, zip list) and listing metadata, for new-home prediction
     split.npz      train / validation / test node ids
     *.png          the charts
@@ -67,9 +68,11 @@ def fingerprint(data: Data) -> dict:
 
 def write_data(folder: str, data: Data, tab, split):
     """The large files: node features, edges, feature encoding and split."""
-    torch.save({"x": data.x, "y": data.y, "edge_index": data.edge_index.to(torch.int32),
-                "zip_rank": getattr(data, "zip_rank", None)}, os.path.join(folder, "graph.pt"))
-    with open(os.path.join(folder, "tab.pkl"), "wb") as f:  # x / y already live in graph.pt
+    arrays = {"x": data.x.numpy(), "y": data.y.numpy(), "edge_index": data.edge_index.to(torch.int32).numpy()}
+    if getattr(data, "zip_rank", None) is not None:
+        arrays["zip_rank"] = data.zip_rank.numpy()
+    np.savez_compressed(os.path.join(folder, "graph.npz"), **arrays)
+    with open(os.path.join(folder, "tab.pkl"), "wb") as f:  # x / y already live in the graph file
         pickle.dump({k: v for k, v in vars(tab).items() if k not in ("x", "y")}, f)
     np.savez(os.path.join(folder, "split.npz"), train=split[0], val=split[1], test=split[2])
 
@@ -86,7 +89,22 @@ def swap_in(tmp: str, folder: str):
 
 
 def has_saved(folder: str) -> bool:
-    return all(os.path.exists(os.path.join(folder, f)) for f in ("meta.json", "models.pt", "graph.pt"))
+    return all(os.path.exists(os.path.join(folder, f)) for f in ("meta.json", "models.pt")) and graph_file(folder) is not None
+
+
+def graph_file(folder: str) -> str | None:
+    for f in ("graph.npz", "graph.pt"):
+        if os.path.exists(os.path.join(folder, f)):
+            return os.path.join(folder, f)
+    return None
+
+
+def read_graph(folder: str) -> dict:
+    path = graph_file(folder)
+    if path.endswith(".npz"):
+        with np.load(path) as z:
+            return {k: torch.from_numpy(z[k]) for k in z.files}
+    return torch.load(path, weights_only=False)
 
 
 def load_run(folder: str, device=None) -> dict:
@@ -95,7 +113,7 @@ def load_run(folder: str, device=None) -> dict:
     device = device or torch.device("cpu")
     with open(os.path.join(folder, "meta.json"), encoding="utf-8") as f:
         meta = json.load(f)
-    g = torch.load(os.path.join(folder, "graph.pt"), weights_only=False)
+    g = read_graph(folder)
     data = Data(x=g["x"], y=g["y"], edge_index=g["edge_index"].long())
     if g.get("zip_rank") is not None:
         data.zip_rank = g["zip_rank"]
