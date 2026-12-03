@@ -221,7 +221,7 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
                        "train / validation / test split, so the scores are directly comparable.",
                        ["Pick data", "Build the graph", "Choose models", "!Train & compare"])
         c1, c2, c3 = st.columns(3, gap="medium")
-        with c1.container(border=True):
+        with c1.container(border=True, key="card_data"):
             ui.section("1 · Data")
             src = st.radio("Source", SOURCES, key="src")
             csv_path = None
@@ -243,13 +243,13 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
                   f'(about {-(-int(max_rows) // PART_SIZE)} steps per epoch), so memory stays low and 10–20 epochs '
                   'are usually enough. With all ~2M listings one epoch takes roughly 10 s (MLP), 25 s (SAGE), 40 s (GCN) '
                   'and 65 s (GAT) on a laptop CPU, so about 45 minutes for all four models at 20 epochs.</div>')
-        with c2.container(border=True):
+        with c2.container(border=True, key="card_graph"):
             ui.section("2 · Graph")
             k = st.slider("Neighbours per home (k)", 3, 30, key="k")
             nearby = st.checkbox("Add nearby-zip edges", key="nearby",
                                  help="Extra links across neighbouring zips; helps areas with few listings.")
             H('<div class="muted">Larger <b>k</b> gives each home more comparables but also more noise.</div>')
-        with c3.container(border=True):
+        with c3.container(border=True, key="card_models"):
             ui.section("3 · Models")
             models = st.multiselect("Compare", ["mlp", "gcn", "sage", "gat"],
                                     format_func=str.upper, key="models")
@@ -415,9 +415,9 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
             with st.container(border=True):
                 ui.section("Training / validation loss"); st.image(f"{R['out']}/loss.png")
             a, b_ = st.columns([1, 2], gap="medium")
-            with a.container(border=True):
+            with a.container(border=True, key="card_scatter"):
                 ui.section(f"Predicted vs actual ({R['best'].upper()})"); st.image(f"{R['out']}/scatter.png")
-            with b_.container(border=True):
+            with b_.container(border=True, key="card_state"):
                 ui.section("Error by state"); st.image(f"{R['out']}/state.png")
             if R["has_att"]:
                 with st.container(border=True):
@@ -439,7 +439,9 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
         if not R:
             need_run()
         else:
-            with st.container(border=True):
+            # A form: editing a field does not rerun the app (no round trip to the server per keystroke);
+            # only "Predict price" does. The last prediction is kept while you visit other pages.
+            with st.form("predict_form", border=True):
                 c1, c2, c3 = st.columns(3)
                 meta = R["predictor"].tab.meta  # default to the state the default zip code is in
                 in_zip = meta.state[meta.zip_code == R["zip_default"]]
@@ -449,12 +451,16 @@ with st.container(key=f"page_{PAGE}"):  # one fade-in per page switch (style.css
                 status = c3.selectbox("Status", ["for_sale", "sold", "ready_to_build"])
                 c4, c5, c6, c7 = st.columns(4)
                 bed, bath = c4.number_input("Bedrooms", 0, 15, 3), c5.number_input("Bathrooms", 0, 15, 2)
-                unk = c6.checkbox("House size unknown")
-                size = None if unk else c6.number_input("House size (sq ft)", 200, 20000, 1800)
+                size_in = c6.number_input("House size (sq ft)", 200, 20000, 1800)
                 acre = c7.number_input("Lot (acres)", 0.0, 100.0, 0.25)
-                go = st.button("Predict price", type="primary", icon=":material/sell:")
+                unk = c6.checkbox("House size unknown", help="Predict without a house size (the model then relies "
+                                                             "more on the neighbours).")
+                go = st.form_submit_button("Predict price", type="primary", icon=":material/sell:")
             if go:
-                res, comps = R["predictor"].predict(bed, bath, size, acre, state, zip_code, status)
+                S["pred"] = (id(R), *R["predictor"].predict(bed, bath, None if unk else size_in, acre, state,
+                                                             zip_code, status))
+            if S.get("pred") and S["pred"][0] == id(R):  # only a prediction made with the current model
+                _, res, comps = S["pred"]
                 ui.section("Predicted price by model")
                 ui.kpis([(f"${v:,.0f}", n.upper(), ui.MODEL_COLORS.get(n.upper(), "#9c9284"),
                           "price-tile" + (" best-tile" if n == R["best"] else "")) for n, v in res.items()])

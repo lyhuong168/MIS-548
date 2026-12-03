@@ -100,7 +100,8 @@ code { color: #9a4423; background: rgba(180,83,42,0.08); }
              background: radial-gradient(circle at 30% 30%, #d9825a, #8f3f1e 70%);
              box-shadow: 0 12px 34px rgba(90,64,30,0.22), 0 0 0 1px rgba(43,38,32,0.06), 0 0 40px -6px rgba(180,83,42,0.55); }
 .hero-sub { color: var(--ink-2); font-size: 1.12rem; line-height: 1.65; max-width: 600px; margin: 20px auto 0 auto; }
-.hero-cta { display: flex; justify-content: center; align-items: center; gap: 14px; margin: 26px 0 40px 0; }
+.hero-cta { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 14px; margin: 26px 0 40px 0; }
+.hero-cta a { white-space: nowrap; }
 .btn-accent { background: var(--accent); color: #fffaf2 !important; text-decoration: none !important; font-weight: 700;
              font-size: 0.84rem; letter-spacing: 0.05em; text-transform: uppercase; padding: 13px 26px; border-radius: 999px;
              box-shadow: 0 0 0 1px rgba(180,83,42,0.4), 0 8px 24px -10px rgba(180,83,42,0.6); }
@@ -207,7 +208,7 @@ code { color: #9a4423; background: rgba(180,83,42,0.08); }
 .kpi-top { display: flex; align-items: center; gap: 8px; }
 .kpi-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--kc, #a1a1aa); }
 .kpi-l { font-size: 0.8rem; color: var(--muted); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
-.kpi-v { font-family: 'Inter Tight', sans-serif; font-size: 2.1rem; font-weight: 800; color: var(--ink);
+.kpi-v { font-family: 'Inter Tight', sans-serif; font-size: clamp(1.45rem, 2.6vw, 2.1rem); white-space: nowrap; font-weight: 800; color: var(--ink);
          line-height: 1.1; margin-top: 6px; letter-spacing: -0.01em; }
 .tbl-wrap { border: 1px solid var(--line); border-radius: 20px; overflow: hidden; background: var(--surface);
             margin-bottom: 16px; overflow-x: auto; }
@@ -252,8 +253,8 @@ table.queue tr:hover td { background: rgba(43,38,32,0.025); }
 .stat:nth-child(1) { animation-delay: 0.45s; } .stat:nth-child(2) { animation-delay: 0.5s; }
 .stat:nth-child(3) { animation-delay: 0.55s; } .stat:nth-child(4) { animation-delay: 0.6s; }
 /* page switch: the new page fades in softly once */
-@keyframes pageIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-[class*="st-key-page_"] { animation: pageIn 0.5s var(--ease) both; }
+@keyframes pageIn { from { opacity: 0; } to { opacity: 1; } }
+[class*="st-key-page_"] { animation: pageIn 0.25s ease-out both; }
 /* Streamlit dims the old page while the next run starts; keep it steady so switching does not flicker */
 [data-stale="true"], .stale-element { opacity: 1 !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
@@ -271,3 +272,37 @@ table.queue tr:hover td { background: rgba(43,38,32,0.025); }
 /* a section label at the top of a bordered card needs no top margin */
 [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:first-child .section,
 [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:first-of-type .section { margin-top: 0; }
+
+/* ================= ALIGNMENT ================= */
+/* cards side by side are the same height (Train settings, Charts row): the keyed card fills its column */
+[data-testid="stColumn"] > [data-testid="stVerticalBlock"]:has(> [data-testid="stLayoutWrapper"] > [class*="st-key-card_"]) { height: 100%; }
+[data-testid="stLayoutWrapper"]:has(> [class*="st-key-card_"]) { flex: 1 1 auto; }
+[class*="st-key-card_"] { height: 100%; }
+/* the Predict form matches the other cards */
+[data-testid="stForm"] { border: 1px solid var(--line) !important; border-radius: 20px !important; padding: 20px 22px !important; }
+[data-testid="stForm"] [data-testid="InputInstructions"] { display: none; }
+/* chart images: never wider than their card, keep their shape while loading (no jump) */
+[data-testid="stImage"] img { max-width: 100%; height: auto; }
+/* ================= PHONE ================= */
+@media (max-width: 640px) {
+  .block-container { padding-top: 1rem !important; }
+  /* compact sticky bar: brand + one scrollable row of links; status and the Train button are hidden
+     (Train is in the links) so the bar does not cover half the screen */
+  [data-testid="stLayoutWrapper"]:has(> .st-key-topbar) { padding-top: 8px; padding-bottom: 4px; margin-top: -1rem !important; }
+  .st-key-topbar > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child { display: none; }
+  .st-key-topbar [data-testid="stHorizontalBlock"] { gap: 2px !important; }
+  .brand { min-height: 34px; }
+  [class*="st-key-navbar"] { flex-wrap: nowrap !important; justify-content: flex-start !important; gap: 18px !important;
+    overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  [class*="st-key-navbar"]::-webkit-scrollbar { display: none; }
+  [class*="st-key-navbar"] .stButton button p { font-size: 0.78rem !important; }
+  .hero { padding-top: 32px; min-height: 0; border-radius: 22px; }
+  .hero-cta { margin-bottom: 28px; }
+  .ph { margin-top: 12px; }
+  .sec-head { margin-top: 44px; }
+  .feat { min-height: 0; }
+  .kpis { gap: 10px; }
+  .kpi-tile { padding: 14px 14px; }
+  .kpi-l { font-size: 0.72rem; }
+  .footer { margin-top: 48px; }
+}
