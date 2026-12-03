@@ -29,6 +29,38 @@ class Tabular:
     zips: np.ndarray = None  # sorted unique zip codes; zip_rank indexes into this
 
 
+# First three digits of a US zip code -> state (start of each range; gaps belong to the range before them).
+ZIP3_STATE = [
+    (0, "Massachusetts"), (28, "Rhode Island"), (30, "New Hampshire"), (39, "Maine"), (50, "Vermont"),
+    (60, "Connecticut"), (70, "New Jersey"), (100, "New York"), (150, "Pennsylvania"), (197, "Delaware"),
+    (200, "District of Columbia"), (206, "Maryland"), (220, "Virginia"), (247, "West Virginia"),
+    (270, "North Carolina"), (290, "South Carolina"), (300, "Georgia"), (320, "Florida"), (350, "Alabama"),
+    (370, "Tennessee"), (386, "Mississippi"), (398, "Georgia"), (400, "Kentucky"), (430, "Ohio"), (460, "Indiana"),
+    (480, "Michigan"), (500, "Iowa"), (530, "Wisconsin"), (550, "Minnesota"), (570, "South Dakota"),
+    (580, "North Dakota"), (590, "Montana"), (600, "Illinois"), (630, "Missouri"), (660, "Kansas"), (680, "Nebraska"),
+    (700, "Louisiana"), (716, "Arkansas"), (730, "Oklahoma"), (750, "Texas"), (800, "Colorado"), (820, "Wyoming"),
+    (832, "Idaho"), (840, "Utah"), (850, "Arizona"), (870, "New Mexico"), (885, "Texas"), (889, "Nevada"),
+    (900, "California"), (967, "Hawaii"), (970, "Oregon"), (980, "Washington"), (995, "Alaska"),
+]
+# rough price level of a state against the national typical home (log scale), so the demo has realistic regions
+STATE_LEVEL = {"Hawaii": .75, "California": .6, "District of Columbia": .5, "Massachusetts": .4, "Washington": .35,
+               "Colorado": .3, "New Jersey": .25, "New York": .25, "Utah": .25, "Oregon": .2, "Idaho": .15,
+               "Nevada": .15, "Arizona": .1, "Montana": .15, "Connecticut": .1, "Maryland": .1, "Rhode Island": .1,
+               "New Hampshire": .1, "Virginia": .05, "Florida": .05, "Texas": -.05, "Michigan": -.25, "Indiana": -.25,
+               "Ohio": -.3, "Kansas": -.25, "Iowa": -.25, "Missouri": -.2, "Kentucky": -.3, "Alabama": -.3,
+               "Oklahoma": -.35, "Louisiana": -.3, "Arkansas": -.35, "Mississippi": -.45, "West Virginia": -.5}
+CITY_NAMES = ["Springfield", "Riverside", "Franklin", "Greenville", "Clinton", "Fairview", "Madison", "Georgetown",
+              "Salem", "Ashland", "Bristol", "Oakland", "Milton", "Dover", "Lexington", "Hudson", "Kingston", "Auburn",
+              "Marion", "Jackson", "Newport", "Burlington", "Manchester", "Oxford", "Arlington", "Clayton",
+              "Lakewood", "Centerville", "Mount Vernon", "Winchester"]
+
+
+def zip_to_state(zip_code) -> np.ndarray:
+    starts = np.array([z for z, _ in ZIP3_STATE])
+    names = np.array([st for _, st in ZIP3_STATE])
+    return names[np.searchsorted(starts, np.asarray(zip_code, dtype=int) // 100, side="right") - 1]
+
+
 def synthetic_frame(n: int = 20000, seed: int = 0) -> pd.DataFrame:
     """Schema-identical fake data with spatially smooth price levels (for smoke tests)."""
     rng = np.random.default_rng(seed)
@@ -36,21 +68,24 @@ def synthetic_frame(n: int = 20000, seed: int = 0) -> pd.DataFrame:
     zips = np.sort(rng.choice(np.arange(1000, 99950), n_zip, replace=False))
     # smooth regional price level along the zip axis (+ small per-zip noise)
     level = np.cumsum(rng.normal(0, 0.08, n_zip))
-    level = (level - level.mean()) + rng.normal(0, 0.1, n_zip)
-    zi = rng.zipf(1.6, n) % n_zip  # uneven listings per zip
+    level = 0.2 * (level - level.mean()) / (level.std() + 1e-9) + rng.normal(0, 0.1, n_zip)  # local ups and downs
+    zip_state = zip_to_state(zips)  # the real state of each zip code, with that state's typical price level
+    level += np.array([STATE_LEVEL.get(st, 0.0) for st in zip_state])
+    busy = rng.lognormal(0, 1.5, n_zip)  # uneven listings per zip: a few busy zips, many with only a handful
+    zi = rng.choice(n_zip, n, p=busy / busy.sum())
     bed = rng.integers(1, 7, n).astype(float)
     bath = np.clip(bed - rng.integers(0, 3, n), 1, None).astype(float)
     size = np.clip(rng.normal(300 * bed + 600, 300), 400, None)
     acre = np.exp(rng.normal(-1.5, 1.0, n))
-    logp = 11.5 + level[zi] + 0.25 * np.log(size / 1500) + 0.05 * bed + 0.02 * np.log(acre) + rng.normal(0, 0.25, n)
+    logp = 12.6 + level[zi] + 0.25 * np.log(size / 1500) + 0.05 * bed + 0.02 * np.log(acre) + rng.normal(0, 0.25, n)
     df = pd.DataFrame({
         "brokered_by": rng.integers(0, 5000, n).astype(float),
         "status": rng.choice(["for_sale", "sold", "ready_to_build"], n, p=[.7, .25, .05]),
         "price": np.exp(logp).round(),
         "bed": bed, "bath": bath, "acre_lot": acre,
         "street": rng.integers(0, 10**6, n).astype(float),
-        "city": [f"city{z // 3}" for z in zi],
-        "state": [f"S{z * 20 // n_zip}" for z in zi],
+        "city": [CITY_NAMES[(z // 3) % len(CITY_NAMES)] for z in zi],
+        "state": zip_state[zi],
         "zip_code": zips[zi].astype(float),
         "house_size": size,
         "prev_sold_date": pd.to_datetime("2000-01-01") + pd.to_timedelta(rng.integers(0, 8000, n), unit="D"),
